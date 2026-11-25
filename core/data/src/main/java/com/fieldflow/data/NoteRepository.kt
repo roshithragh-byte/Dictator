@@ -110,6 +110,33 @@ class NoteRepository(private val dao: FieldFlowDao) {
         return recovered
     }
 
+    suspend fun getLatestRecording(): RecordingEntity? {
+        return dao.getLatestRecording()
+    }
+
+    suspend fun addTrackMark(
+        recordingId: String,
+        positionMs: Long,
+        label: String? = null
+    ): TrackMarkEntity {
+        val mark = TrackMarkEntity(
+            id = java.util.UUID.randomUUID().toString(),
+            recordingId = recordingId,
+            positionMs = positionMs,
+            label = label
+        )
+        dao.insertTrackMark(mark)
+        return mark
+    }
+
+    suspend fun getTrackMarks(recordingId: String): List<TrackMarkEntity> {
+        return dao.getTrackMarksForRecording(recordingId)
+    }
+
+    suspend fun deleteTrackMark(trackMarkId: String) {
+        dao.deleteTrackMarkById(trackMarkId)
+    }
+
     suspend fun saveNamedNote(
         fileName: String,
         content: String,

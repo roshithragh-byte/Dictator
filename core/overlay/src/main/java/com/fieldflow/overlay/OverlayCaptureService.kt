@@ -46,9 +46,9 @@ import kotlin.math.hypot
 
 enum class OverlayVisualState {
     IDLE_DIMMED,
-    RECORDING_HOLD,
-    RECORDING_LOCKED,
-    TRANSCRIBING
+    RECORDING_ACTIVE,
+    RECORDING_PAUSED,
+    FINALIZING
 }
 
 /**
@@ -61,14 +61,14 @@ class OverlayCaptureService : Service() {
         const val ACTION_SHOW_OVERLAY = "com.fieldflow.action.SHOW_OVERLAY"
         const val ACTION_HIDE_OVERLAY = "com.fieldflow.action.HIDE_OVERLAY"
         const val ACTION_OPEN_EDITOR = "com.fieldflow.action.OPEN_EDITOR"
+        const val ACTION_RECORD_TOGGLE = "com.fieldflow.action.RECORD_TOGGLE"
+        const val ACTION_RECORD_STOP = "com.fieldflow.action.RECORD_STOP"
         const val EXTRA_FOLDER_ID = "com.fieldflow.extra.FOLDER_ID"
 
         private const val CHANNEL_ID = "fieldflow_overlay_channel"
         private const val NOTIFICATION_ID = 1001
 
-        private const val HOLD_THRESHOLD_MS = 120L
         private const val DRAG_SLOP_DP = 8f
-        private const val SLIDE_TO_LOCK_DP = 48f
         private const val BUBBLE_SIZE_DP = 56f
     }
 
@@ -101,16 +101,13 @@ class OverlayCaptureService : Service() {
         audioController = AudioCaptureController(applicationContext).apply {
             onInterrupted = {
                 serviceScope.launch {
-                    if (_visualState.value == OverlayVisualState.RECORDING_HOLD ||
-                        _visualState.value == OverlayVisualState.RECORDING_LOCKED
-                    ) {
-                        stopRecordingAndQueue()
+                    if (_visualState.value == OverlayVisualState.RECORDING_ACTIVE) {
+                        pauseRecording()
                     }
                 }
             }
         }
         dragSlopPx = dpToPx(DRAG_SLOP_DP)
-        slideToLockPx = dpToPx(SLIDE_TO_LOCK_DP)
         screenWidthPx = resources.displayMetrics.widthPixels
 
         createNotificationChannel()
@@ -131,6 +128,14 @@ class OverlayCaptureService : Service() {
             ACTION_HIDE_OVERLAY -> {
                 removeBubble()
                 stopSelf()
+            }
+            ACTION_RECORD_TOGGLE -> {
+                handleTapToggle()
+            }
+            ACTION_RECORD_STOP -> {
+                if (_visualState.value == OverlayVisualState.RECORDING_ACTIVE || _visualState.value == OverlayVisualState.RECORDING_PAUSED) {
+                    stopRecordingAndQueue()
+                }
             }
             else -> {
                 if (Settings.canDrawOverlays(this)) {
@@ -210,6 +215,7 @@ class OverlayCaptureService : Service() {
         var startParamX = 0
         var startParamY = 0
         var isDragging = false
+        var downTimeMs = 0L
 
         bubbleContainer.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -219,16 +225,7 @@ class OverlayCaptureService : Service() {
                     startParamX = layoutParams.x
                     startParamY = layoutParams.y
                     isDragging = false
-
-                    if (_visualState.value == OverlayVisualState.IDLE_DIMMED) {
-                        holdJob?.cancel()
-                        holdJob = serviceScope.launch {
-                            delay(HOLD_THRESHOLD_MS)
-                            if (!isDragging) {
-                                enterHoldRecording()
-                            }
-                        }
-                    }
+                    downTimeMs = System.currentTimeMillis()
                     true
                 }
 
@@ -237,34 +234,32 @@ class OverlayCaptureService : Service() {
                     val dy = event.rawY - downRawY
                     val distance = hypot(dx, dy)
 
-                    when (_visualState.value) {
-                        OverlayVisualState.RECORDING_HOLD -> {
-                            if (dy < -slideToLockPx) {
-                                enterLockedRecording()
-                            }
-                        }
-                        OverlayVisualState.IDLE_DIMMED -> {
-                            if (distance > dragSlopPx) {
-                                isDragging = true
-                                holdJob?.cancel()
-                                layoutParams.x = (startParamX + dx).toInt()
-                                layoutParams.y = (startParamY + dy).toInt()
-                                windowManager.updateViewLayout(bubbleContainer, layoutParams)
-                            }
-                        }
-                        else -> Unit
+                    if (distance > dragSlopPx) {
+                        isDragging = true
+                        layoutParams.x = (startParamX + dx).toInt()
+                        layoutParams.y = (startParamY + dy).toInt()
+                        windowManager.updateViewLayout(bubbleContainer, layoutParams)
                     }
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    holdJob?.cancel()
-                    when {
-                        isDragging -> snapToNearestEdge()
-                        _visualState.value == OverlayVisualState.RECORDING_HOLD -> stopRecordingAndQueue()
-                        _visualState.value == OverlayVisualState.RECORDING_LOCKED -> stopRecordingAndQueue()
-                        _visualState.value == OverlayVisualState.IDLE_DIMMED -> openEditorScreen()
+                MotionEvent.ACTION_UP -> {
+                    if (isDragging) {
+                        snapToNearestEdge()
+                    } else {
+                        val duration = System.currentTimeMillis() - downTimeMs
+                        if (duration < 350L) {
+                            // SDD Section 5.3: Short tap operates discrete recording state
+                            handleTapToggle()
+                        } else {
+                            openEditorScreen()
+                        }
                     }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    if (isDragging) snapToNearestEdge()
                     true
                 }
 
@@ -273,10 +268,19 @@ class OverlayCaptureService : Service() {
         }
     }
 
-    private fun enterHoldRecording() {
-        _visualState.value = OverlayVisualState.RECORDING_HOLD
+    private fun handleTapToggle() {
+        when (_visualState.value) {
+            OverlayVisualState.IDLE_DIMMED -> startRecordingSession()
+            OverlayVisualState.RECORDING_ACTIVE -> pauseRecording()
+            OverlayVisualState.RECORDING_PAUSED -> resumeRecording()
+            OverlayVisualState.FINALIZING -> Unit
+        }
+    }
+
+    private fun startRecordingSession() {
+        _visualState.value = OverlayVisualState.RECORDING_ACTIVE
         vibratePulse(longArrayOf(0, 35))
-        renderState(OverlayVisualState.RECORDING_HOLD)
+        renderState(OverlayVisualState.RECORDING_ACTIVE)
         startElapsedTimer()
         val (recId, outFile) = audioController.prepareCapture(activeFolderId)
         serviceScope.launch {
@@ -285,17 +289,25 @@ class OverlayCaptureService : Service() {
         audioController.startCapture(activeFolderId, recId, outFile)
     }
 
-    private fun enterLockedRecording() {
-        _visualState.value = OverlayVisualState.RECORDING_LOCKED
-        vibratePulse(longArrayOf(0, 30, 50, 45))
-        renderState(OverlayVisualState.RECORDING_LOCKED)
+    private fun pauseRecording() {
+        _visualState.value = OverlayVisualState.RECORDING_PAUSED
+        vibratePulse(longArrayOf(0, 25))
+        renderState(OverlayVisualState.RECORDING_PAUSED)
+        audioController.pauseCapture()
+    }
+
+    private fun resumeRecording() {
+        _visualState.value = OverlayVisualState.RECORDING_ACTIVE
+        vibratePulse(longArrayOf(0, 25))
+        renderState(OverlayVisualState.RECORDING_ACTIVE)
+        audioController.resumeCapture()
     }
 
     private fun stopRecordingAndQueue() {
         timerJob?.cancel()
-        vibratePulse(longArrayOf(0, 25))
-        _visualState.value = OverlayVisualState.TRANSCRIBING
-        renderState(OverlayVisualState.TRANSCRIBING)
+        vibratePulse(longArrayOf(0, 45))
+        _visualState.value = OverlayVisualState.FINALIZING
+        renderState(OverlayVisualState.FINALIZING)
 
         serviceScope.launch {
             val result = audioController.stopCapture()
@@ -309,7 +321,7 @@ class OverlayCaptureService : Service() {
                     autoCopyToClipboard = true
                 )
             }
-            delay(350)
+            delay(250)
             _visualState.value = OverlayVisualState.IDLE_DIMMED
             renderState(OverlayVisualState.IDLE_DIMMED)
         }
@@ -359,7 +371,7 @@ class OverlayCaptureService : Service() {
                 )
                 stateBadge.text = "MIC"
             }
-            OverlayVisualState.RECORDING_HOLD -> {
+            OverlayVisualState.RECORDING_ACTIVE -> {
                 bubbleContainer.alpha = 1.0f
                 bubbleContainer.scaleX = 1.12f
                 bubbleContainer.scaleY = 1.12f
@@ -368,16 +380,17 @@ class OverlayCaptureService : Service() {
                     Color.parseColor("#FCA5A5")
                 )
             }
-            OverlayVisualState.RECORDING_LOCKED -> {
-                bubbleContainer.alpha = 1.0f
-                bubbleContainer.scaleX = 1.12f
-                bubbleContainer.scaleY = 1.12f
+            OverlayVisualState.RECORDING_PAUSED -> {
+                bubbleContainer.alpha = 0.90f
+                bubbleContainer.scaleX = 1.0f
+                bubbleContainer.scaleY = 1.0f
                 bubbleCircle.background = createCircleDrawable(
-                    Color.parseColor("#1D4ED8"),
-                    Color.parseColor("#93C5FD")
+                    Color.parseColor("#D97706"),
+                    Color.parseColor("#FCD34D")
                 )
+                stateBadge.text = "PAUSE"
             }
-            OverlayVisualState.TRANSCRIBING -> {
+            OverlayVisualState.FINALIZING -> {
                 bubbleContainer.alpha = 0.92f
                 bubbleContainer.scaleX = 1.0f
                 bubbleContainer.scaleY = 1.0f
@@ -444,11 +457,42 @@ class OverlayCaptureService : Service() {
             openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+
+        // Action: Record / Pause Toggle
+        val toggleIntent = Intent(this, OverlayCaptureService::class.java).apply {
+            action = ACTION_RECORD_TOGGLE
+        }
+        val togglePending = PendingIntent.getService(
+            this,
+            1,
+            toggleIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        // Action: Stop & Save
+        val stopIntent = Intent(this, OverlayCaptureService::class.java).apply {
+            action = ACTION_RECORD_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val toggleLabel = when (_visualState.value) {
+            OverlayVisualState.RECORDING_ACTIVE -> "Pause"
+            OverlayVisualState.RECORDING_PAUSED -> "Resume"
+            else -> "Record"
+        }
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("FieldFlow")
+            .setContentTitle("XJS 5000 Dictaphone")
             .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pendingIntent)
+            .addAction(android.R.drawable.ic_media_play, toggleLabel, togglePending)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
             .setOngoing(true)
             .build()
     }

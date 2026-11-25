@@ -11,9 +11,10 @@ import androidx.room.RoomDatabase
         RecordingEntity::class,
         TranscriptSegmentEntity::class,
         StructuredDocEntity::class,
+        TrackMarkEntity::class,
         RecordingFtsEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class FieldFlowDatabase : RoomDatabase() {
@@ -29,7 +30,7 @@ abstract class FieldFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     FieldFlowDatabase::class.java,
                     "fieldflow.db"
-                ).build().also { instance = it }
+                ).fallbackToDestructiveMigration().build().also { instance = it }
             }
     }
 }

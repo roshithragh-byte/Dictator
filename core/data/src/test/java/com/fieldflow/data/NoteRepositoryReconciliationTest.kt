@@ -50,6 +50,10 @@ class FakeFieldFlowDao : FieldFlowDao {
     override suspend fun deleteRecordingById(recordingId: String) {
         recordings.remove(recordingId)
     }
+
+    override suspend fun getTrackMarksForRecording(recordingId: String): List<TrackMarkEntity> = emptyList()
+    override suspend fun insertTrackMark(trackMark: TrackMarkEntity) {}
+    override suspend fun deleteTrackMarkById(trackMarkId: String) {}
 }
 
 class NoteRepositoryReconciliationTest {

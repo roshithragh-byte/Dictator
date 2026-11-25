@@ -39,12 +39,15 @@ import com.fieldflow.audio.EnglishSpeechRecorder
 import com.fieldflow.ui.NoteEditorScreen
 import com.fieldflow.ui.NoteEditorViewModel
 import com.fieldflow.ui.PermissionOnboardingScreen
+import com.fieldflow.ui.dictaphone.DictaphoneViewModel
+import com.fieldflow.ui.dictaphone.XjsDictaphoneScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: NoteEditorViewModel by viewModels()
+    private val dictaphoneViewModel: DictaphoneViewModel by viewModels()
 
     private val speechRecorder by lazy {
         EnglishSpeechRecorder(
@@ -76,7 +79,10 @@ class MainActivity : ComponentActivity() {
             mutableStateOf(checkAllPermissions())
         }
         var showSettingsScreen by remember { mutableStateOf(false) }
+        var showNotesScreen by remember { mutableStateOf(false) }
 
+        val dictaphoneSnapshot by dictaphoneViewModel.recordingSnapshot.collectAsState()
+        val playbackSnapshot by dictaphoneViewModel.playbackSnapshot.collectAsState()
         val uiState by viewModel.uiState.collectAsState()
 
         val isRecording by speechRecorder.isRecording.collectAsState()
@@ -95,6 +101,35 @@ class MainActivity : ComponentActivity() {
                     showSettingsScreen = false
                     moveTaskToBack(true)
                 }
+            )
+        } else if (!showNotesScreen) {
+            // SDD Section 1.1 & 5.1: Opens DIRECTLY into the hardware dictaphone interface
+            XjsDictaphoneScreen(
+                snapshot = dictaphoneSnapshot,
+                onRecPauseClick = { dictaphoneViewModel.onRecPauseToggle() },
+                onStopClick = { dictaphoneViewModel.onStop() },
+                onPlayClick = { dictaphoneViewModel.onPlayEnter() },
+                onPreviousClick = {
+                    Toast.makeText(this@MainActivity, "PREVIOUS", Toast.LENGTH_SHORT).show()
+                },
+                onNextClick = {
+                    Toast.makeText(this@MainActivity, "NEXT", Toast.LENGTH_SHORT).show()
+                },
+                onRewindClick = { dictaphoneViewModel.onRewind() },
+                onFastForwardClick = { dictaphoneViewModel.onFastForward() },
+                onFolderClick = { dictaphoneViewModel.nextFolder() },
+                onMenuClick = {
+                    dictaphoneViewModel.nextScenePreset()
+                    Toast.makeText(this@MainActivity, "SCENE CHANGED", Toast.LENGTH_SHORT).show()
+                },
+                onTrackMarkClick = {
+                    dictaphoneViewModel.onInsertTrackMark()
+                    Toast.makeText(this@MainActivity, "T-MARK INSERTED", Toast.LENGTH_SHORT).show()
+                },
+                onEraseClick = {
+                    Toast.makeText(this@MainActivity, "ERASE", Toast.LENGTH_SHORT).show()
+                },
+                onHoldToggle = { dictaphoneViewModel.toggleHold() }
             )
         } else {
             Scaffold(

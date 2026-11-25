@@ -118,9 +118,26 @@ class AudioCaptureController(private val context: Context) {
 
     @Volatile
     private var isWritingToFile = false
+    @Volatile
+    private var isPaused = false
     private var activeRecordingId: String? = null
     private var activeOutputFile: File? = null
     private var recordingStartTimeMs: Long = 0L
+    private var totalPausedDurationMs: Long = 0L
+    private var pauseStartTimeMs: Long = 0L
+
+    val isRecordingActive: Boolean
+        get() = isWritingToFile
+
+    @Volatile
+    var activePreset: RecordingPreset = RecordingPreset.VOICE_NOTES
+        private set
+
+    fun setPreset(preset: RecordingPreset) {
+        if (!isWritingToFile) {
+            activePreset = preset
+        }
+    }
 
     private var mediaCodec: MediaCodec? = null
     private var mediaMuxer: MediaMuxer? = null
@@ -173,9 +190,9 @@ class AudioCaptureController(private val context: Context) {
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
                     updateAmplitudeDb(chunk, read)
-                    if (isWritingToFile) {
+                    if (isWritingToFile && !isPaused) {
                         encodePcmToAac(chunk, read)
-                    } else {
+                    } else if (!isWritingToFile) {
                         ringBuffer.write(chunk, read)
                     }
                 }
@@ -225,18 +242,60 @@ class AudioCaptureController(private val context: Context) {
         activeRecordingId = recId
         activeOutputFile = outFile
         recordingStartTimeMs = System.currentTimeMillis()
+        totalPausedDurationMs = 0L
+        pauseStartTimeMs = 0L
+        isPaused = false
         isWritingToFile = true
         return recId
+    }
+
+    /**
+     * Pauses writing encoded samples to the audio file without closing the active file or releasing hardware.
+     */
+    @Synchronized
+    fun pauseCapture() {
+        if (!isWritingToFile || isPaused) return
+        isPaused = true
+        pauseStartTimeMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Resumes writing encoded samples to the existing audio file.
+     */
+    @Synchronized
+    fun resumeCapture() {
+        if (!isWritingToFile || !isPaused) return
+        if (pauseStartTimeMs > 0L) {
+            totalPausedDurationMs += (System.currentTimeMillis() - pauseStartTimeMs)
+            pauseStartTimeMs = 0L
+        }
+        isPaused = false
+    }
+
+    /**
+     * Returns effective recorded duration in milliseconds, excluding pauses.
+     */
+    fun getEffectiveDurationMs(): Long {
+        if (!isWritingToFile || recordingStartTimeMs == 0L) return 0L
+        val currentPause = if (isPaused && pauseStartTimeMs > 0L) System.currentTimeMillis() - pauseStartTimeMs else 0L
+        val gross = System.currentTimeMillis() - recordingStartTimeMs
+        return (gross - totalPausedDurationMs - currentPause).coerceAtLeast(0L)
     }
 
     @Synchronized
     fun stopCapture(): CaptureResult? {
         if (!isWritingToFile) return null
+        if (isPaused && pauseStartTimeMs > 0L) {
+            totalPausedDurationMs += (System.currentTimeMillis() - pauseStartTimeMs)
+            pauseStartTimeMs = 0L
+        }
         isWritingToFile = false
+        isPaused = false
 
         val recId = activeRecordingId ?: return null
         val file = activeOutputFile ?: return null
-        val duration = System.currentTimeMillis() - recordingStartTimeMs
+        val grossDuration = System.currentTimeMillis() - recordingStartTimeMs
+        val duration = (grossDuration - totalPausedDurationMs).coerceAtLeast(0L)
 
         finishAacEncoder()
         releaseWakeLockAndFocus()
@@ -305,9 +364,10 @@ class AudioCaptureController(private val context: Context) {
     }
 
     private fun initAacEncoder(outFile: File) {
-        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE_HZ, 1).apply {
+        val channelCount = if (activePreset.isStereo) 2 else 1
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, activePreset.sampleRateHz, channelCount).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, AAC_BITRATE)
+            setInteger(MediaFormat.KEY_BIT_RATE, activePreset.bitrate)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, READ_CHUNK_SAMPLES * 4)
         }
         mediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {

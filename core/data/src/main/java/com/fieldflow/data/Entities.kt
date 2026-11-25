@@ -44,6 +44,15 @@ data class StructuredDocEntity(
     val updatedAtEpochMs: Long
 )
 
+@Entity(tableName = "track_marks")
+data class TrackMarkEntity(
+    @PrimaryKey val id: String,
+    val recordingId: String,
+    val positionMs: Long,
+    val label: String? = null,
+    val createdAtEpochMs: Long = System.currentTimeMillis()
+)
+
 @Fts4
 @Entity(tableName = "recording_fts")
 data class RecordingFtsEntity(

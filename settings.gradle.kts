@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 rootProject.name = "FieldFlow"
 include(":app")
 include(":core:audio")
+include(":core:recording")
+include(":core:playback")
 include(":core:overlay")
 include(":core:stt")
 include(":core:watcher")

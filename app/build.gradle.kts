@@ -33,6 +33,8 @@ android {
 
 dependencies {
     implementation(project(":core:overlay"))
+    implementation(project(":core:recording"))
+    implementation(project(":core:playback"))
     implementation(project(":core:audio"))
     implementation(project(":core:stt"))
     implementation(project(":core:watcher"))

@@ -80,6 +80,9 @@ class FieldFlowAppFunctionsTest {
         override suspend fun deleteRecordingById(recordingId: String) {
             recordings.removeAll { it.id == recordingId }
         }
+        override suspend fun getTrackMarksForRecording(recordingId: String): List<com.fieldflow.data.TrackMarkEntity> = emptyList()
+        override suspend fun insertTrackMark(trackMark: com.fieldflow.data.TrackMarkEntity) {}
+        override suspend fun deleteTrackMarkById(trackMarkId: String) {}
     }
 
     @Test

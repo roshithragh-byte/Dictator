@@ -49,6 +49,15 @@ interface FieldFlowDao {
     @Query("DELETE FROM recordings WHERE id = :recordingId")
     suspend fun deleteRecordingById(recordingId: String)
 
+    @Query("SELECT * FROM track_marks WHERE recordingId = :recordingId ORDER BY positionMs ASC")
+    suspend fun getTrackMarksForRecording(recordingId: String): List<TrackMarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrackMark(trackMark: TrackMarkEntity)
+
+    @Query("DELETE FROM track_marks WHERE id = :trackMarkId")
+    suspend fun deleteTrackMarkById(trackMarkId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecording(recording: RecordingEntity)
 
