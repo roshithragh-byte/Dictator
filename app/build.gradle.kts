@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.fieldflow"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.fieldflow"
@@ -32,7 +32,6 @@ android {
 }
 
 dependencies {
-    compileOnly(files("/home/machinerg/Android/Sdk/platforms/android-36.1/android.jar"))
     implementation(project(":core:overlay"))
     implementation(project(":core:audio"))
     implementation(project(":core:stt"))

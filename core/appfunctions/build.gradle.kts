@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.fieldflow.appfunctions"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 30
@@ -26,7 +26,6 @@ android {
 }
 
 dependencies {
-    compileOnly(files("/home/machinerg/Android/Sdk/platforms/android-36.1/android.jar"))
     implementation(project(":core:data"))
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.core.ktx)

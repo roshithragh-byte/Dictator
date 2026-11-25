@@ -14,7 +14,7 @@ import androidx.room.RoomDatabase
         RecordingFtsEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class FieldFlowDatabase : RoomDatabase() {
     abstract fun dao(): FieldFlowDao
