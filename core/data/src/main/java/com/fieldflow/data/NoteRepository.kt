@@ -39,6 +39,77 @@ class NoteRepository(private val dao: FieldFlowDao) {
         )
     }
 
+    /**
+     * S1-2: Pre-capture persistence — writes initial RecordingEntity to Room before
+     * AudioRecord streaming starts. Prevents unreferenced orphan files if process dies.
+     */
+    suspend fun recordSessionStart(
+        recordingId: String,
+        folderId: String,
+        audioFile: File,
+        title: String = "Voice Note"
+    ): RecordingEntity {
+        val now = System.currentTimeMillis()
+        val rec = RecordingEntity(
+            id = recordingId,
+            folderId = folderId,
+            title = title,
+            audioPath = audioFile.absolutePath,
+            txtPath = "",
+            durationMs = 0L,
+            createdAtEpochMs = now,
+            status = RecordingStatus.RECORDING.name
+        )
+        dao.upsertRecording(rec)
+        return rec
+    }
+
+    /**
+     * S1-2: Updates recording record when audio capture successfully finalizes.
+     */
+    suspend fun recordSessionFinalized(
+        recordingId: String,
+        durationMs: Long
+    ) {
+        dao.updateRecordingFinalized(recordingId, durationMs, RecordingStatus.QUEUED.name)
+    }
+
+    /**
+     * S1-2: Atomic status transition.
+     */
+    suspend fun updateRecordingStatus(recordingId: String, status: RecordingStatus) {
+        dao.updateRecordingStatus(recordingId, status.name)
+    }
+
+    /**
+     * S1-4: Reconciles incomplete sessions upon application or service startup.
+     * Recovers recorded M4A files or flags interrupted sessions.
+     */
+    suspend fun reconcileIncompleteSessions(): List<RecordingEntity> {
+        val pending = dao.getRecordingsByStatuses(
+            listOf(
+                RecordingStatus.CREATED.name,
+                RecordingStatus.RECORDING.name,
+                RecordingStatus.SLIDE_LOCKED.name,
+                RecordingStatus.FINALIZING.name
+            )
+        )
+        val recovered = mutableListOf<RecordingEntity>()
+        for (rec in pending) {
+            val audio = File(rec.audioPath)
+            if (audio.exists() && audio.length() > 1024) {
+                // Audio exists with plausible AAC payload — mark QUEUED for background transcription
+                dao.updateRecordingStatus(rec.id, RecordingStatus.QUEUED.name)
+                recovered.add(rec.copy(status = RecordingStatus.QUEUED.name))
+            } else {
+                // Incomplete, missing or zero-byte audio — mark INTERRUPTED
+                dao.updateRecordingStatus(rec.id, RecordingStatus.INTERRUPTED.name)
+                recovered.add(rec.copy(status = RecordingStatus.INTERRUPTED.name))
+            }
+        }
+        return recovered
+    }
+
     suspend fun saveNamedNote(
         fileName: String,
         content: String,

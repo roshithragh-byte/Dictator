@@ -2,13 +2,18 @@ package com.fieldflow.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
+import android.os.Build
+import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -123,6 +128,19 @@ class AudioCaptureController(private val context: Context) {
     private var muxerStarted = false
     private var totalSamplesEncoded = 0L
 
+    var onInterrupted: (() -> Unit)? = null
+
+    private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    private val powerManager by lazy { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            onInterrupted?.invoke()
+        }
+    }
+
     /**
      * Arms the 16 kHz AudioRecord stream so the 2-second pre-roll ring buffer stays warm
      * while the floating overlay is active.
@@ -166,16 +184,37 @@ class AudioCaptureController(private val context: Context) {
     }
 
     /**
-     * Begins writing to a new .m4a file in filesDir, flushing the 2-second pre-roll buffer first
-     * so the opening word is never clipped.
+     * S1-2: Pre-allocates recording ID and output file before streaming begins.
+     * Enables callers to write a Room row before audio bytes hit the disk.
      */
-    @Synchronized
-    fun startCapture(folderId: String): String {
-        arm()
+    fun prepareCapture(folderId: String): Pair<String, File> {
         val recId = UUID.randomUUID().toString()
         val folderDir = File(context.filesDir, "recordings/$folderId").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val outFile = File(folderDir, "${stamp}_$recId.m4a")
+        return Pair(recId, outFile)
+    }
+
+    /**
+     * Begins writing to a new .m4a file in filesDir, flushing the 2-second pre-roll buffer first
+     * so the opening word is never clipped. Acquires partial wake lock and audio focus.
+     */
+    @Synchronized
+    fun startCapture(
+        folderId: String,
+        preparedId: String? = null,
+        preparedFile: File? = null
+    ): String {
+        arm()
+
+        val recId = preparedId ?: UUID.randomUUID().toString()
+        val outFile = preparedFile ?: run {
+            val folderDir = File(context.filesDir, "recordings/$folderId").apply { mkdirs() }
+            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+            File(folderDir, "${stamp}_$recId.m4a")
+        }
+
+        acquireWakeLockAndFocus()
 
         initAacEncoder(outFile)
         val preRoll = ringBuffer.drain()
@@ -200,6 +239,8 @@ class AudioCaptureController(private val context: Context) {
         val duration = System.currentTimeMillis() - recordingStartTimeMs
 
         finishAacEncoder()
+        releaseWakeLockAndFocus()
+
         activeRecordingId = null
         activeOutputFile = null
         return CaptureResult(recId, file, duration)
@@ -213,8 +254,54 @@ class AudioCaptureController(private val context: Context) {
             runCatching { release() }
         }
         audioRecord = null
+        releaseWakeLockAndFocus()
         ringBuffer.clear()
         scope.cancel()
+    }
+
+    private fun acquireWakeLockAndFocus() {
+        runCatching {
+            wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FieldFlow:AudioCapture")?.apply {
+                setReferenceCounted(false)
+                acquire(60 * 60 * 1000L) // 1 hour max
+            }
+        }
+
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                audioFocusRequest = req
+                audioManager?.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager?.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+            }
+        }
+    }
+
+    private fun releaseWakeLockAndFocus() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+            wakeLock = null
+        }
+
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager?.abandonAudioFocus(focusChangeListener)
+            }
+        }
     }
 
     private fun initAacEncoder(outFile: File) {

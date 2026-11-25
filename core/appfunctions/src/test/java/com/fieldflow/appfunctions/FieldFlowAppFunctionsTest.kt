@@ -67,6 +67,19 @@ class FieldFlowAppFunctionsTest {
         override suspend fun insertSegments(segments: List<TranscriptSegmentEntity>) {}
         override suspend fun upsertStructuredDoc(doc: StructuredDocEntity) {}
         override suspend fun upsertFts(fts: RecordingFtsEntity) {}
+        override suspend fun getRecordingsByStatuses(statuses: List<String>): List<RecordingEntity> =
+            recordings.filter { it.status in statuses }
+        override suspend fun updateRecordingStatus(recordingId: String, status: String) {
+            val idx = recordings.indexOfFirst { it.id == recordingId }
+            if (idx >= 0) recordings[idx] = recordings[idx].copy(status = status)
+        }
+        override suspend fun updateRecordingFinalized(recordingId: String, durationMs: Long, status: String) {
+            val idx = recordings.indexOfFirst { it.id == recordingId }
+            if (idx >= 0) recordings[idx] = recordings[idx].copy(durationMs = durationMs, status = status)
+        }
+        override suspend fun deleteRecordingById(recordingId: String) {
+            recordings.removeAll { it.id == recordingId }
+        }
     }
 
     @Test

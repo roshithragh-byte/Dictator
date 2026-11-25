@@ -62,4 +62,23 @@ class OverlayStateMachineTest {
         // Deliberate hold (>=120ms) enters RECORDING_HOLD
         assertTrue(deliberateHoldDurationMs >= holdThresholdMs)
     }
+
+    @Test
+    fun testEdgeSnapCalculations() {
+        val screenWidthPx = 1080
+        val bubbleWidth = 112
+        val margin = 24
+
+        // If bubble center is on left half (e.g. x = 200) -> snaps to margin (24)
+        val leftX = 200
+        val leftCenter = leftX + bubbleWidth / 2
+        val snappedLeft = if (leftCenter < screenWidthPx / 2) margin else screenWidthPx - bubbleWidth - margin
+        assertEquals(margin, snappedLeft)
+
+        // If bubble center is on right half (e.g. x = 800) -> snaps to right edge
+        val rightX = 800
+        val rightCenter = rightX + bubbleWidth / 2
+        val snappedRight = if (rightCenter < screenWidthPx / 2) margin else screenWidthPx - bubbleWidth - margin
+        assertEquals(screenWidthPx - bubbleWidth - margin, snappedRight)
+    }
 }

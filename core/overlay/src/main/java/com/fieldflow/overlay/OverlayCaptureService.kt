@@ -28,6 +28,8 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.fieldflow.audio.AudioCaptureController
+import com.fieldflow.data.FieldFlowDatabase
+import com.fieldflow.data.NoteRepository
 import com.fieldflow.stt.TranscriptionWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,10 +93,22 @@ class OverlayCaptureService : Service() {
     private var slideToLockPx = 0f
     private var screenWidthPx = 0
 
+    private val repository by lazy { NoteRepository(FieldFlowDatabase.getInstance(applicationContext).dao()) }
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        audioController = AudioCaptureController(applicationContext)
+        audioController = AudioCaptureController(applicationContext).apply {
+            onInterrupted = {
+                serviceScope.launch {
+                    if (_visualState.value == OverlayVisualState.RECORDING_HOLD ||
+                        _visualState.value == OverlayVisualState.RECORDING_LOCKED
+                    ) {
+                        stopRecordingAndQueue()
+                    }
+                }
+            }
+        }
         dragSlopPx = dpToPx(DRAG_SLOP_DP)
         slideToLockPx = dpToPx(SLIDE_TO_LOCK_DP)
         screenWidthPx = resources.displayMetrics.widthPixels
@@ -102,6 +116,10 @@ class OverlayCaptureService : Service() {
         createNotificationChannel()
         startForegroundWithMicType()
         initFloatingBubble()
+
+        serviceScope.launch {
+            repository.reconcileIncompleteSessions()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -260,7 +278,11 @@ class OverlayCaptureService : Service() {
         vibratePulse(longArrayOf(0, 35))
         renderState(OverlayVisualState.RECORDING_HOLD)
         startElapsedTimer()
-        audioController.startCapture(activeFolderId)
+        val (recId, outFile) = audioController.prepareCapture(activeFolderId)
+        serviceScope.launch {
+            repository.recordSessionStart(recId, activeFolderId, outFile)
+        }
+        audioController.startCapture(activeFolderId, recId, outFile)
     }
 
     private fun enterLockedRecording() {
@@ -278,6 +300,7 @@ class OverlayCaptureService : Service() {
         serviceScope.launch {
             val result = audioController.stopCapture()
             if (result != null) {
+                repository.recordSessionFinalized(result.recordingId, result.durationMs)
                 TranscriptionWorker.enqueue(
                     context = applicationContext,
                     recordingId = result.recordingId,

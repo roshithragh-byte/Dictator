@@ -37,6 +37,18 @@ interface FieldFlowDao {
     )
     suspend fun searchRecordingsFts(ftsQuery: String): List<RecordingEntity>
 
+    @Query("SELECT * FROM recordings WHERE status IN (:statuses) ORDER BY createdAtEpochMs DESC")
+    suspend fun getRecordingsByStatuses(statuses: List<String>): List<RecordingEntity>
+
+    @Query("UPDATE recordings SET status = :status WHERE id = :recordingId")
+    suspend fun updateRecordingStatus(recordingId: String, status: String)
+
+    @Query("UPDATE recordings SET durationMs = :durationMs, status = :status WHERE id = :recordingId")
+    suspend fun updateRecordingFinalized(recordingId: String, durationMs: Long, status: String)
+
+    @Query("DELETE FROM recordings WHERE id = :recordingId")
+    suspend fun deleteRecordingById(recordingId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecording(recording: RecordingEntity)
 
