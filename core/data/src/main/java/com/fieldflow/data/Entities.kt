@@ -53,6 +53,25 @@ data class TrackMarkEntity(
     val createdAtEpochMs: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "capture_actions")
+data class CaptureActionEntity(
+    @PrimaryKey val id: String,
+    val recordingId: String,
+    val routeType: String,
+    val cleanedTranscript: String,
+    val summaryText: String,
+    val reminderCount: Int,
+    val reminderTitles: String,
+    val calendarEventIdsCsv: String,
+    val reminderWorkIdsCsv: String,
+    val savedFileUri: String,
+    val savedFileName: String,
+    val localFilePath: String,
+    val markdownBody: String,
+    val createdAtEpochMs: Long,
+    val isUndone: Boolean = false
+)
+
 @Fts4
 @Entity(tableName = "recording_fts")
 data class RecordingFtsEntity(

@@ -148,6 +148,20 @@ class NoteEditorViewModel @Inject constructor(
         _uiState.update { it.copy(rawText = newText) }
     }
 
+    fun loadCapturedNote(title: String, body: String, recordingId: String) {
+        _uiState.update {
+            it.copy(
+                activeRecordingId = recordingId,
+                noteTitle = title,
+                rawText = body,
+                structuredMarkdown = body
+            )
+        }
+        if (recordingId.isNotBlank()) {
+            loadSegments(recordingId)
+        }
+    }
+
     fun saveNamedNote(fileName: String, content: String, audioPath: String = "") {
         viewModelScope.launch {
             val savedFile = withContext(Dispatchers.IO) {

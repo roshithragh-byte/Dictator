@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":core:audio"))
     implementation(project(":core:watcher"))
     implementation(project(":core:data"))
+    implementation(project(":core:transform"))
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.work.runtime.ktx)

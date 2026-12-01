@@ -11,12 +11,17 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.fieldflow.audio.SileroVadSegmenter
+import com.fieldflow.data.CapturePreferences
 import com.fieldflow.data.FieldFlowDatabase
 import com.fieldflow.data.RecordingEntity
 import com.fieldflow.data.RecordingFtsEntity
 import com.fieldflow.data.TranscriptSegmentEntity
+import com.fieldflow.transform.CaptureRoutingEngine
+import com.fieldflow.watcher.AndroidReminderScheduler
 import com.fieldflow.watcher.AtomicTranscriptFileWatcher
+import com.fieldflow.watcher.CaptureActionOrchestrator
 import com.fieldflow.watcher.ClipboardHelper
+import com.fieldflow.watcher.SafNoteWriter
 import java.io.File
 import java.nio.ByteOrder
 
@@ -167,6 +172,29 @@ class TranscriptionWorker(
 
         if (autoCopy && combinedText.isNotEmpty()) {
             ClipboardHelper.copyText(applicationContext, sessionStem, combinedText.toString())
+        }
+
+        // Route real transcription through Dictator's dual-action engine (reminders + structured file)
+        val transcriptText = combinedText.toString().trim()
+        if (modelLoaded && transcriptText.isNotBlank() && !transcriptText.startsWith("[Pending offline model")) {
+            val db = FieldFlowDatabase.getInstance(applicationContext)
+            val prefs = CapturePreferences(applicationContext)
+            val orchestrator = CaptureActionOrchestrator(
+                routingEngine = CaptureRoutingEngine(),
+                noteFileWriter = SafNoteWriter(applicationContext),
+                reminderExecutor = AndroidReminderScheduler(applicationContext),
+                fieldFlowDao = db.dao(),
+                captureActionDao = db.captureActionDao()
+            )
+            runCatching {
+                orchestrator.processAndExecute(
+                    rawTranscript = transcriptText,
+                    settings = prefs.settings.value,
+                    recordingId = recordingId,
+                    audioPath = audioFile.absolutePath,
+                    durationMs = segments.lastOrNull()?.endMs ?: 0L
+                )
+            }
         }
         return Result.success()
     }

@@ -31,6 +31,9 @@ class EnglishSpeechRecorder(
     private val _liveText = MutableStateFlow("")
     val liveText: StateFlow<String> = _liveText.asStateFlow()
 
+    private val _amplitudeNormalized = MutableStateFlow(0f)
+    val amplitudeNormalized: StateFlow<Float> = _amplitudeNormalized.asStateFlow()
+
     private val accumulatedText = StringBuilder()
     var lastRecordedAudioFile: File? = null
         private set
@@ -61,7 +64,11 @@ class EnglishSpeechRecorder(
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {}
                     override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (_isRecording.value) {
+                            _amplitudeNormalized.value = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+                        }
+                    }
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
 
@@ -120,6 +127,7 @@ class EnglishSpeechRecorder(
 
     fun stop(): String {
         _isRecording.value = false
+        _amplitudeNormalized.value = 0f
         val captureResult = audioCaptureController?.stopCapture()
         lastRecordedAudioFile = captureResult?.audioFile
 
@@ -136,6 +144,7 @@ class EnglishSpeechRecorder(
 
     fun destroy() {
         _isRecording.value = false
+        _amplitudeNormalized.value = 0f
         mainHandler.post {
             runCatching {
                 speechRecognizer?.destroy()

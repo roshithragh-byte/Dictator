@@ -21,6 +21,9 @@ android {
 }
 
 dependencies {
+    api(project(":core:data"))
+    api(project(":core:transform"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
 }
