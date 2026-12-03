@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -68,6 +69,12 @@ fun StorageAndSyncSettingsScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasNotificationPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -86,6 +93,12 @@ fun StorageAndSyncSettingsScreen(
         if (hasCalendarPermission) {
             onRefreshCalendars()
         }
+    }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
     }
 
     Scaffold(
@@ -108,9 +121,9 @@ fun StorageAndSyncSettingsScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Default Save Directory (Obsidian / Google Drive / Local Folder)
+            // 1. Dedicated App Folder (Recordings + Transcripts)
             Text(
-                text = "Note Save Directory",
+                text = "Dedicated Dictator Folder",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -120,7 +133,11 @@ fun StorageAndSyncSettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Pick an Obsidian vault, Google Drive synced folder, or any local directory.",
+                text = if (settings.saveTreeUri != null) {
+                    "All recorded audio is saved in Recordings/ and all transcribed notes in Transcripts/ inside your chosen folder."
+                } else {
+                    "Default layout: transcribed notes in Documents/Dictator/Transcripts and recorded audio in Recordings/Dictator. Pick a custom folder to keep both subfolders together (e.g. Obsidian vault or Google Drive)."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -182,6 +199,25 @@ fun StorageAndSyncSettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
+            Text(
+                text = "Applies to future captures only; existing calendar events stay intact.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Text(
+                    text = "Allow notifications so due reminders alert you on time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(
+                    onClick = {
+                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                ) {
+                    Text("Enable Reminder Notifications")
+                }
+            }
             if (!hasCalendarPermission) {
                 Text(
                     text = "Grant Calendar access to sync spoken reminders directly into your native Android calendar alongside local notifications.",

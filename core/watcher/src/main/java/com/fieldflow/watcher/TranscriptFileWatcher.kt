@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.fieldflow.data.DictatorStoragePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -16,14 +17,14 @@ interface TranscriptFileWatcher {
         sessionStem: String,
         timestampRange: String,
         text: String,
-        mirrorToPublicDocuments: Boolean = false
+        mirrorToPublicDocuments: Boolean = true
     ): Uri
 }
 
 /**
  * S2-3: Atomic .txt file watcher.
- * Canonical transcripts live in app-private filesDir/recordings/<folderId>/<sessionStem>.txt
- * (protected by Android FBE). Optionally mirrors to public Documents/FieldFlow/ via MediaStore.
+ * Canonical transcripts live in app-private filesDir/Dictator/Transcripts/<folderId>/<sessionStem>.txt
+ * (protected by Android FBE) and mirror to public Documents/Dictator/Transcripts/<folderId>/ via MediaStore.
  */
 class AtomicTranscriptFileWatcher(
     private val context: Context
@@ -36,7 +37,7 @@ class AtomicTranscriptFileWatcher(
         text: String,
         mirrorToPublicDocuments: Boolean
     ): Uri = withContext(Dispatchers.IO) {
-        val folderDir = File(context.filesDir, "recordings/$folderId").apply { mkdirs() }
+        val folderDir = DictatorStoragePaths.transcriptsDir(context.filesDir, folderId)
         val targetFile = File(folderDir, "$sessionStem.txt")
         val tmpFile = File(folderDir, "$sessionStem.txt.tmp")
 
@@ -57,7 +58,7 @@ class AtomicTranscriptFileWatcher(
 
     private fun mirrorToMediaStore(folderId: String, fileName: String, fullText: String) {
         val resolver = context.contentResolver
-        val relPath = "${Environment.DIRECTORY_DOCUMENTS}/FieldFlow/$folderId"
+        val relPath = "${Environment.DIRECTORY_DOCUMENTS}/${DictatorStoragePaths.APP_FOLDER_NAME}/${DictatorStoragePaths.TRANSCRIPTS_SUBDIR}/$folderId"
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
         val existingUri = resolver.query(
             MediaStore.Files.getContentUri("external"),

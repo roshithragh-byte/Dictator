@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,13 +36,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.fieldflow.audio.AudioCaptureController
-import com.fieldflow.audio.EnglishSpeechRecorder
 import com.fieldflow.ui.NoteEditorScreen
 import com.fieldflow.ui.NoteEditorViewModel
 import com.fieldflow.ui.PermissionOnboardingScreen
@@ -50,6 +50,7 @@ import com.fieldflow.ui.capture.CaptureHomeViewModel
 import com.fieldflow.ui.dictaphone.DictaphoneViewModel
 import com.fieldflow.ui.dictaphone.XjsDictaphoneScreen
 import com.fieldflow.ui.settings.StorageAndSyncSettingsScreen
+import com.fieldflow.widget.QuickCaptureNonce
 import dagger.hilt.android.AndroidEntryPoint
 
 private enum class AppScreen {
@@ -68,13 +69,6 @@ class MainActivity : ComponentActivity() {
     private val captureViewModel: CaptureHomeViewModel by viewModels()
 
     private val pendingQuickCapture = mutableStateOf(false)
-
-    private val speechRecorder by lazy {
-        EnglishSpeechRecorder(
-            context = this,
-            audioCaptureController = AudioCaptureController(this)
-        )
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,22 +92,23 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val shouldStart = intent.getBooleanExtra(EXTRA_START_CAPTURE, false) ||
             intent.action == ACTION_QUICK_CAPTURE
-        if (shouldStart) {
+        if (!shouldStart) return
+        val nonce = intent.getStringExtra(EXTRA_QUICK_CAPTURE_NONCE)
+        if (QuickCaptureNonce.consume(nonce)) {
             pendingQuickCapture.value = true
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        speechRecorder.destroy()
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun MainScreen() {
-        var currentScreen by remember { mutableStateOf(AppScreen.CAPTURE_HOME) }
+        var currentScreen by rememberSaveable { mutableStateOf(AppScreen.CAPTURE_HOME) }
         var hasMicPermission by remember { mutableStateOf(checkMicPermission()) }
         var startAfterMicGrant by remember { mutableStateOf(false) }
+
+        BackHandler(enabled = currentScreen != AppScreen.CAPTURE_HOME) {
+            currentScreen = AppScreen.CAPTURE_HOME
+        }
 
         val micPermissionLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
@@ -138,9 +133,6 @@ class MainActivity : ComponentActivity() {
 
         val dictaphoneSnapshot by dictaphoneViewModel.recordingSnapshot.collectAsState()
         val uiState by viewModel.uiState.collectAsState()
-
-        val isRecording by speechRecorder.isRecording.collectAsState()
-        val liveRecordedText by speechRecorder.liveText.collectAsState()
 
         val quickCaptureRequested by pendingQuickCapture
 
@@ -187,13 +179,14 @@ class MainActivity : ComponentActivity() {
                     uiState = captureUiState,
                     recentActions = recentActions,
                     saveDirectoryLabel = captureSettings.saveDirectoryLabel,
+                    showHardwareDictaphone = ENABLE_HARDWARE_DICTAPHONE,
                     onStartCapture = { ensureMicAndRun { captureViewModel.startCapture() } },
                     onStopCapture = { captureViewModel.stopCaptureAndRoute() },
                     onToggleCapture = {
                         if (captureUiState.isRecording) {
-                            captureViewModel.stopCaptureAndRoute()
+                            captureViewModel.toggleCapture()
                         } else {
-                            ensureMicAndRun { captureViewModel.startCapture() }
+                            ensureMicAndRun { captureViewModel.toggleCapture() }
                         }
                     },
                     onUndoAction = { actionId -> captureViewModel.undoAction(actionId) },
@@ -207,12 +200,18 @@ class MainActivity : ComponentActivity() {
                         currentScreen = AppScreen.SETTINGS
                     },
                     onOpenHardwareDictaphone = {
-                        currentScreen = AppScreen.HARDWARE_DICTAPHONE
+                        if (ENABLE_HARDWARE_DICTAPHONE) {
+                            currentScreen = AppScreen.HARDWARE_DICTAPHONE
+                        }
                     }
                 )
             }
 
             AppScreen.HARDWARE_DICTAPHONE -> {
+                if (!ENABLE_HARDWARE_DICTAPHONE) {
+                    LaunchedEffect(Unit) { currentScreen = AppScreen.CAPTURE_HOME }
+                    return
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     XjsDictaphoneScreen(
                         snapshot = dictaphoneSnapshot,
@@ -317,19 +316,8 @@ class MainActivity : ComponentActivity() {
                             availableFolders = uiState.availableFolders,
                             segments = uiState.segments,
                             isAudioPlaying = uiState.isAudioPlaying,
-                            isRecording = isRecording,
-                            liveRecordedText = liveRecordedText,
                             onSelectFolder = { folder ->
                                 viewModel.selectFolder(folder)
-                            },
-                            onStartRecording = {
-                                ensureMicAndRun { speechRecorder.start() }
-                            },
-                            onStopRecording = {
-                                val finalSpeech = speechRecorder.stop()
-                                if (finalSpeech.isNotBlank()) {
-                                    viewModel.updateRawText(finalSpeech)
-                                }
                             },
                             onSearchQueryChange = { q ->
                                 viewModel.onSearchQueryChange(q)
@@ -341,7 +329,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.saveNamedNote(
                                     fileName = fileName,
                                     content = content,
-                                    audioPath = speechRecorder.lastRecordedAudioFile?.absolutePath ?: ""
+                                    audioPath = uiState.activeRecording?.audioPath.orEmpty()
                                 )
                             },
                             onCopyText = { toCopy ->
@@ -381,7 +369,10 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        // Wave 1 scope gate: XJS 5000 hardware dictaphone UI is deferred to Wave 2 (see TODOS.md)
+        const val ENABLE_HARDWARE_DICTAPHONE = false
         const val ACTION_QUICK_CAPTURE = "com.fieldflow.action.QUICK_CAPTURE"
         const val EXTRA_START_CAPTURE = "com.fieldflow.extra.START_CAPTURE"
+        const val EXTRA_QUICK_CAPTURE_NONCE = "com.fieldflow.extra.QUICK_CAPTURE_NONCE"
     }
 }

@@ -35,7 +35,8 @@ data class ScheduledRemindersResult(
 interface ReminderExecutor {
     suspend fun scheduleAll(
         reminders: List<ExtractedReminder>,
-        preferredCalendarId: Long?
+        preferredCalendarId: Long?,
+        calendarSyncEnabled: Boolean = preferredCalendarId != null
     ): ScheduledRemindersResult
 
     suspend fun undoAll(calendarEventIds: List<Long>, workRequestIds: List<String>)
@@ -80,7 +81,8 @@ class AndroidReminderScheduler(private val context: Context) : ReminderExecutor 
 
     override suspend fun scheduleAll(
         reminders: List<ExtractedReminder>,
-        preferredCalendarId: Long?
+        preferredCalendarId: Long?,
+        calendarSyncEnabled: Boolean
     ): ScheduledRemindersResult = withContext(Dispatchers.IO) {
         if (reminders.isEmpty()) {
             return@withContext ScheduledRemindersResult(0, emptyList(), emptyList())
@@ -88,8 +90,10 @@ class AndroidReminderScheduler(private val context: Context) : ReminderExecutor 
 
         val hasCalendarWrite =
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
-        val resolvedCalendarId = if (hasCalendarWrite) {
-            preferredCalendarId ?: listWritableCalendars().firstOrNull()?.id
+        // Honor explicit "Device Notifications Only" opt-out: never fall back to a writable calendar
+        // when calendar sync is disabled or no calendar is explicitly selected.
+        val resolvedCalendarId = if (calendarSyncEnabled && preferredCalendarId != null && hasCalendarWrite) {
+            preferredCalendarId
         } else {
             null
         }

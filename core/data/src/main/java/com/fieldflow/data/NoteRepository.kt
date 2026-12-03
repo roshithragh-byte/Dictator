@@ -144,34 +144,85 @@ class NoteRepository(private val dao: FieldFlowDao) {
         audioPath: String = "",
         folderId: String = "A_Voice_Notes"
     ): File {
-        val cleanName = if (fileName.endsWith(".txt", ignoreCase = true)) fileName else "$fileName.txt"
-        val folder = File(targetDir, "recordings/$folderId").apply { mkdirs() }
+        val cleanName = if (fileName.endsWith(".txt", ignoreCase = true) || fileName.endsWith(".md", ignoreCase = true)) {
+            fileName
+        } else {
+            "$fileName.txt"
+        }
+        val folder = DictatorStoragePaths.transcriptsDir(targetDir, folderId)
         val txtFile = File(folder, cleanName)
         txtFile.writeText(content)
 
+        recordSavedNoteMetadata(
+            fileName = cleanName,
+            savedFilePath = txtFile.absolutePath,
+            content = content,
+            audioPath = audioPath,
+            folderId = folderId
+        )
+        return txtFile
+    }
+
+    /**
+     * Persists Room + FTS metadata for a note already written atomically by SafNoteWriter.
+     * Prevents duplicate file writes in Dictator/Transcripts/.
+     */
+    suspend fun recordSavedNoteMetadata(
+        fileName: String,
+        savedFilePath: String,
+        content: String,
+        audioPath: String = "",
+        folderId: String = "A_Voice_Notes"
+    ): String {
         val id = java.util.UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
+        val title = fileName.substringBeforeLast('.')
         dao.upsertRecording(
             RecordingEntity(
                 id = id,
                 folderId = folderId,
-                title = cleanName.removeSuffix(".txt"),
+                title = title,
                 audioPath = audioPath,
-                txtPath = txtFile.absolutePath,
+                txtPath = savedFilePath,
                 durationMs = 0L,
                 createdAtEpochMs = now,
-                status = "TRANSCRIBED"
+                status = RecordingStatus.TRANSCRIBED.name
             )
         )
         dao.upsertFts(
             RecordingFtsEntity(
                 recordingId = id,
-                title = cleanName.removeSuffix(".txt"),
+                title = title,
                 rawText = content,
                 structuredText = ""
             )
         )
-        return txtFile
+        return id
+    }
+
+    /**
+     * Persists an AUDIO_ONLY recording row when speech recognition returned blank text
+     * but a non-empty .m4a file was captured and mirrored.
+     */
+    suspend fun recordAudioOnlyCapture(
+        audioFile: File,
+        folderId: String = "Capture",
+        durationMs: Long = 0L
+    ): RecordingEntity {
+        val id = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val rec = RecordingEntity(
+            id = id,
+            folderId = folderId,
+            title = audioFile.nameWithoutExtension,
+            audioPath = audioFile.absolutePath,
+            txtPath = "",
+            durationMs = durationMs,
+            createdAtEpochMs = now,
+            status = RecordingStatus.AUDIO_ONLY.name
+        )
+        dao.upsertRecording(rec)
+        return rec
     }
 
     suspend fun saveStructuredMarkdown(

@@ -6,6 +6,8 @@ import android.media.MediaPlayer
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fieldflow.data.CapturePreferences
+import com.fieldflow.data.DictatorStoragePaths
 import com.fieldflow.data.FieldFlowDao
 import com.fieldflow.data.NoteRepository
 import com.fieldflow.data.RecordingEntity
@@ -14,6 +16,7 @@ import com.fieldflow.export.DocumentExporter
 import com.fieldflow.transform.DocumentTransformer
 import com.fieldflow.transform.TransformTemplate
 import com.fieldflow.watcher.ClipboardHelper
+import com.fieldflow.watcher.NoteFileWriter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,8 @@ class NoteEditorViewModel @Inject constructor(
     private val dao: FieldFlowDao,
     private val transformer: DocumentTransformer,
     private val exporter: DocumentExporter,
+    private val noteFileWriter: NoteFileWriter,
+    private val capturePreferences: CapturePreferences,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -164,22 +169,79 @@ class NoteEditorViewModel @Inject constructor(
 
     fun saveNamedNote(fileName: String, content: String, audioPath: String = "") {
         viewModelScope.launch {
-            val savedFile = withContext(Dispatchers.IO) {
-                repository.saveNamedNote(
-                    fileName = fileName,
+            val result = saveNamedNoteSync(fileName, content, audioPath)
+            result.onFailure { err ->
+                _uiState.update {
+                    it.copy(statusMessage = err.message ?: "Failed to save note.")
+                }
+            }
+        }
+    }
+
+    /**
+     * Single-write note save: writes once via [NoteFileWriter] (private canonical copy + SAF/MediaStore)
+     * and records Room + FTS metadata via [NoteRepository.recordSavedNoteMetadata]. If Room persistence
+     * fails, unlinks the newly written private file so no orphaned duplicate remains on disk.
+     */
+    internal suspend fun saveNamedNoteSync(
+        fileName: String,
+        content: String,
+        audioPath: String = ""
+    ): Result<File> {
+        val settings = capturePreferences.settings.value
+        val ext = settings.fileExtension.ifBlank { "md" }
+        val normalizedName = if (fileName.endsWith(".md", ignoreCase = true) || fileName.endsWith(".txt", ignoreCase = true)) {
+            fileName
+        } else {
+            "$fileName.$ext"
+        }
+        val folder = _uiState.value.selectedFolder
+
+        val savedNote = noteFileWriter.writeNote(
+            fileName = normalizedName,
+            content = content,
+            treeUriString = settings.saveTreeUri,
+            folderSubdir = folder
+        )
+        val savedFile = File(savedNote.localFilePath)
+
+        var mirroredAudioPath = audioPath
+        var warning = savedNote.safFallbackWarning
+        if (audioPath.isNotBlank()) {
+            val audioFile = File(audioPath)
+            if (audioFile.exists() && audioFile.length() > 0L) {
+                val mirrored = noteFileWriter.mirrorAudioRecording(
+                    sourceAudioFile = audioFile,
+                    treeUriString = settings.saveTreeUri
+                )
+                if (mirrored != null) {
+                    mirroredAudioPath = mirrored.localFilePath
+                    warning = warning ?: mirrored.safFallbackWarning
+                }
+            }
+        }
+
+        return try {
+            withContext(Dispatchers.IO) {
+                repository.recordSavedNoteMetadata(
+                    fileName = savedFile.name,
+                    savedFilePath = savedFile.absolutePath,
                     content = content,
-                    targetDir = context.filesDir,
-                    audioPath = audioPath,
-                    folderId = _uiState.value.selectedFolder
+                    audioPath = mirroredAudioPath,
+                    folderId = folder
                 )
             }
             _uiState.update {
                 it.copy(
                     noteTitle = savedFile.nameWithoutExtension,
                     rawText = content,
-                    statusMessage = "Saved as ${savedFile.name}"
+                    statusMessage = warning ?: "Saved '${savedFile.name}' to ${settings.saveDirectoryLabel}"
                 )
             }
+            Result.success(savedFile)
+        } catch (e: Exception) {
+            runCatching { savedFile.delete() }
+            Result.failure(e)
         }
     }
 
@@ -204,6 +266,14 @@ class NoteEditorViewModel @Inject constructor(
                         )
                     }
                 }
+                val baseTitle = _uiState.value.noteTitle.ifBlank { "dictator-note" }
+                val settings = capturePreferences.settings.value
+                noteFileWriter.writeNote(
+                    fileName = "${baseTitle}_${template.name.lowercase()}.${settings.fileExtension}",
+                    content = transformed,
+                    treeUriString = settings.saveTreeUri,
+                    folderSubdir = _uiState.value.selectedFolder
+                )
             }
         }
     }
@@ -263,7 +333,8 @@ class NoteEditorViewModel @Inject constructor(
                 exporter.exportPdf(
                     context = context,
                     title = _uiState.value.noteTitle.ifBlank { "Dictator_Note" },
-                    markdownContent = text
+                    markdownContent = text,
+                    exportsDir = DictatorStoragePaths.exportsDir(context.filesDir)
                 )
             }
             exporter.shareFile(context, uri, "application/pdf")

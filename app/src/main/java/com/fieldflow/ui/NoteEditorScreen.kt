@@ -1,8 +1,6 @@
 package com.fieldflow.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,18 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.fieldflow.data.TranscriptSegmentEntity
 import com.fieldflow.transform.TransformTemplate
@@ -63,11 +55,7 @@ fun NoteEditorScreen(
     availableFolders: List<String> = listOf("A_Story_Notes", "B_Code_Ideas", "C_Field_Logs", "D_Personal"),
     segments: List<TranscriptSegmentEntity> = emptyList(),
     isAudioPlaying: Boolean = false,
-    isRecording: Boolean,
-    liveRecordedText: String,
     onSelectFolder: (String) -> Unit = {},
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSaveRawText: (String) -> Unit,
     onSaveNamedNote: (fileName: String, content: String) -> Unit,
@@ -86,11 +74,6 @@ fun NoteEditorScreen(
     var showSaveDialog by remember { mutableStateOf(false) }
     var fileNameToSave by remember { mutableStateOf("") }
     var pendingTextToSave by remember { mutableStateOf("") }
-
-    // If a recording was active and just produced live text, update the rawText box
-    if (isRecording && liveRecordedText.isNotBlank()) {
-        rawText = liveRecordedText
-    }
 
     fun promptSave(content: String, defaultNamePrefix: String = "VoiceNote") {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
@@ -128,90 +111,7 @@ fun NoteEditorScreen(
             }
         }
 
-        // --- 1. Audio Recording Header Card ---
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isRecording) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.secondaryContainer
-                }
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isRecording) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .background(Color.Red, CircleShape)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Recording English Speech...",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        } else {
-                            Icon(Icons.Default.Mic, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Audio to Text (English)",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-
-                    if (isRecording) {
-                        Button(
-                            onClick = {
-                                onStopRecording()
-                                promptSave(rawText)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error
-                            )
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Stop & Save")
-                        }
-                    } else {
-                        Button(
-                            onClick = onStartRecording,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(Icons.Default.Mic, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Record Audio")
-                        }
-                    }
-                }
-
-                if (isRecording && liveRecordedText.isNotBlank()) {
-                    Text(
-                        text = "Live: $liveRecordedText",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        }
-
-        // --- 2. Search Field ---
+        // --- 1. Search Field ---
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
@@ -300,7 +200,7 @@ fun NoteEditorScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                placeholder = { Text("Audio transcription will appear here, or tap 'Record Audio' above to speak in English...") }
+                placeholder = { Text("Captured transcription will appear here for editing, AI transforms, and export...") }
             )
         } else {
             Column(

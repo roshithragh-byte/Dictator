@@ -28,6 +28,7 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.fieldflow.audio.AudioCaptureController
+import com.fieldflow.data.DictatorStoragePaths
 import com.fieldflow.data.FieldFlowDatabase
 import com.fieldflow.data.NoteRepository
 import com.fieldflow.stt.TranscriptionWorker
@@ -98,7 +99,12 @@ class OverlayCaptureService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        audioController = AudioCaptureController(applicationContext).apply {
+        audioController = AudioCaptureController(
+            context = applicationContext,
+            recordingsDirProvider = { folderId ->
+                DictatorStoragePaths.recordingsDir(applicationContext.filesDir, folderId)
+            }
+        ).apply {
             onInterrupted = {
                 serviceScope.launch {
                     if (_visualState.value == OverlayVisualState.RECORDING_ACTIVE) {

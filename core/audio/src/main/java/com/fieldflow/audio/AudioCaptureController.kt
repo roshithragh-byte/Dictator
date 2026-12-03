@@ -91,9 +91,15 @@ class CircularPcmRingBuffer(val capacity: Int = AudioCaptureController.SAMPLE_RA
 
 /**
  * S1-4: 16 kHz mono AudioRecord controller with a 2-second circular pre-roll ring buffer
- * and incremental AAC (.m4a) encoding into app-private filesDir/recordings/<folderId>/.
+ * and incremental AAC (.m4a) encoding into the injected recordings directory.
  */
-class AudioCaptureController(private val context: Context) {
+class AudioCaptureController(
+    private val context: Context,
+    private val recordingsDirProvider: (String) -> File = { folderId ->
+        val safe = folderId.replace("..", "").replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "Capture" }
+        File(context.filesDir, "Dictator/Recordings/$safe").apply { mkdirs() }
+    }
+) {
 
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
@@ -147,6 +153,12 @@ class AudioCaptureController(private val context: Context) {
 
     var onInterrupted: (() -> Unit)? = null
 
+    /**
+     * Optional real-time PCM frame tap (used by API 33+ on-device SpeechRecognizer pipe).
+     */
+    @Volatile
+    var onPcmFrame: ((ShortArray, Int) -> Unit)? = null
+
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     private val powerManager by lazy { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     private var wakeLock: PowerManager.WakeLock? = null
@@ -192,6 +204,7 @@ class AudioCaptureController(private val context: Context) {
                     updateAmplitudeDb(chunk, read)
                     if (isWritingToFile && !isPaused) {
                         encodePcmToAac(chunk, read)
+                        onPcmFrame?.invoke(chunk, read)
                     } else if (!isWritingToFile) {
                         ringBuffer.write(chunk, read)
                     }
@@ -206,32 +219,33 @@ class AudioCaptureController(private val context: Context) {
      */
     fun prepareCapture(folderId: String): Pair<String, File> {
         val recId = UUID.randomUUID().toString()
-        val folderDir = File(context.filesDir, "recordings/$folderId").apply { mkdirs() }
+        val folderDir = recordingsDirProvider(folderId).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val outFile = File(folderDir, "${stamp}_$recId.m4a")
         return Pair(recId, outFile)
     }
 
     /**
-     * Begins writing to a new .m4a file in filesDir, flushing the 2-second pre-roll buffer first
-     * so the opening word is never clipped. Acquires partial wake lock and audio focus.
+     * Begins writing to a new .m4a file in the injected recordings directory, flushing the 2-second
+     * pre-roll buffer first so the opening word is never clipped. Acquires partial wake lock and audio focus.
      */
     @Synchronized
     fun startCapture(
         folderId: String,
         preparedId: String? = null,
-        preparedFile: File? = null
+        preparedFile: File? = null,
+        requestAudioFocus: Boolean = true
     ): String {
         arm()
 
         val recId = preparedId ?: UUID.randomUUID().toString()
         val outFile = preparedFile ?: run {
-            val folderDir = File(context.filesDir, "recordings/$folderId").apply { mkdirs() }
+            val folderDir = recordingsDirProvider(folderId).apply { mkdirs() }
             val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
             File(folderDir, "${stamp}_$recId.m4a")
         }
 
-        acquireWakeLockAndFocus()
+        acquireWakeLockAndFocus(requestAudioFocus)
 
         initAacEncoder(outFile)
         val preRoll = ringBuffer.drain()
@@ -318,7 +332,7 @@ class AudioCaptureController(private val context: Context) {
         scope.cancel()
     }
 
-    private fun acquireWakeLockAndFocus() {
+    private fun acquireWakeLockAndFocus(requestAudioFocus: Boolean = true) {
         runCatching {
             wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FieldFlow:AudioCapture")?.apply {
                 setReferenceCounted(false)
@@ -326,6 +340,7 @@ class AudioCaptureController(private val context: Context) {
             }
         }
 
+        if (!requestAudioFocus) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)

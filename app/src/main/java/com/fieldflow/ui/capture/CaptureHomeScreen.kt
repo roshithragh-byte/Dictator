@@ -60,6 +60,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,7 @@ fun CaptureHomeScreen(
     uiState: CaptureHomeUiState,
     recentActions: List<CaptureActionEntity>,
     saveDirectoryLabel: String,
+    showHardwareDictaphone: Boolean = false,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit,
     onToggleCapture: () -> Unit,
@@ -107,8 +110,10 @@ fun CaptureHomeScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 actions = {
-                    IconButton(onClick = onOpenHardwareDictaphone) {
-                        Icon(Icons.Default.Radio, contentDescription = "Hardware Dictaphone Mode")
+                    if (showHardwareDictaphone) {
+                        IconButton(onClick = onOpenHardwareDictaphone) {
+                            Icon(Icons.Default.Radio, contentDescription = "Hardware Dictaphone Mode")
+                        }
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Storage & Sync Settings")
@@ -177,11 +182,20 @@ fun CaptureHomeScreen(
                                 )
                             }
                             uiState.isRecording -> {
-                                Text(
-                                    text = "Listening... speak naturally",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "Listening... speak naturally",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    if (!uiState.isAudioBackupActive) {
+                                        Text(
+                                            text = "Live text only on this OS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                             else -> {
                                 Text(
@@ -202,11 +216,17 @@ fun CaptureHomeScreen(
                 } else {
                     MaterialTheme.colorScheme.primary
                 }
+                val micActionLabel = if (uiState.isRecording) {
+                    "Stop voice capture"
+                } else {
+                    "Hold to talk or tap to start voice capture"
+                }
                 Box(
                     modifier = Modifier
                         .size(88.dp)
                         .clip(CircleShape)
                         .background(buttonColor)
+                        .semantics { contentDescription = micActionLabel }
                         .pointerInput(uiState.isRecording, uiState.isProcessing) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -486,6 +506,15 @@ fun ActionConfirmationBanner(
                     color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.8f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (!result.safFallbackWarning.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = result.safFallbackWarning!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.errorContainer
                 )
             }
 

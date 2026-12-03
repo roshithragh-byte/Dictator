@@ -1,38 +1,30 @@
 # Implementation Status and Production Readiness
 
-**Baseline commit:** `e2517adda8203d5a24b2e1b9c48465ee9d44fab3`  
-**Branch reviewed:** `main`  
-**Review type:** Static source inspection; no build or device execution.
+**Branch:** `feat/sprint6-digital-intelligence` (base `main` at `e2517adda8203d5a24b2e1b9c48465ee9d44fab3`)  
+**Scope:** Wave 1 Voice-to-Action Capture Home & Storage Hardening (`E1`–`E10`); Wave 2 deferrals tracked in [TODOS.md](../TODOS.md).
 
 ## Executive status
 
-The repository contains a multi-module Android implementation covering the major product areas. It is not yet supportable to call the application production-ready. Source presence is not equivalent to working end-to-end behavior.
+Wave 1 core capture, dual-action routing, streaming storage, reminders, crash-safe Undo, and fail-closed STT hardening are implemented with JVM/Robolectric unit test coverage (including Room v1→v4 `MigrationTestHelper`). Physical-device verification across Android API 30 and API 33+ remains required before production release.
 
-The most important release blocker is the Whisper JNI build: CMake deliberately builds a stub when `core/stt/src/main/cpp/whisper.cpp` is absent, and that stub returns a placeholder string. The transcription worker can then persist a placeholder or mark an empty decode as successful. This must be corrected before claiming offline transcription.
+Wave 2 items explicitly deferred (see [TODOS.md](../TODOS.md)):
+1. XJS 5000 Hardware Dictaphone UI/playback/presets (gated behind `MainActivity.ENABLE_HARDWARE_DICTAPHONE = false`).
+2. Unified in-editor append dictation in `NoteEditorScreen` (duplicate `MainActivity` recorder removed in Wave 1).
+3. Vendored native `whisper.cpp` JNI linkage, model provisioning UI with SHA-256 verification, and Overlay → `CaptureActionOrchestrator` routing.
 
-## Capability matrix
+## Wave 1 Hardening Summary (JVM-tested; device matrix pending)
 
-| Capability | Source evidence | Status | Production evidence still required |
+| Capability | Source evidence | Wave 1 Status | Remaining Device Verification |
 |---|---|---|---|
-| Floating overlay | `OverlayCaptureService` | Implemented, unverified | Device interaction, lifecycle, screen-off and OEM behavior |
-| Hold/drag/lock gestures | Touch listener in overlay service | Implemented, unverified | Deterministic gesture tests using actual event timing/density |
-| Foreground microphone service | Manifest service type and service startup | Implemented, unverified | API 30–current OS permission/start restrictions and notification behavior |
-| PCM capture and AAC/M4A | `AudioCaptureController` | Implemented, unverified | Long-session integrity, encoder error handling, interruption handling |
-| 2-second pre-roll | `CircularPcmRingBuffer` | Implemented, unverified | Concurrency and sample-boundary tests |
-| Silero VAD | `SileroVadSegmenter` | Implemented with energy fallback | Actual ONNX asset, model I/O compatibility, accuracy and memory profiling |
-| Whisper JNI | `WhisperSttEngine`, `whisper_jni.cpp` | **Blocked / stub-capable** | Add and pin whisper.cpp source; build and run real inference on supported ABIs |
-| Model provisioning | Worker expects files under `filesDir/models` | **Incomplete** | Download/import flow, integrity hash, versioning, disk-space and license handling |
-| WorkManager queue | `TranscriptionWorker.enqueue` | Implemented, unverified | Retry policy, constraints, cancellation, duplicate and process-death tests |
-| Transcript file writer | `AtomicTranscriptFileWatcher` | Implemented, consistency gaps | Atomic replacement guarantees, serialization, idempotency and failure recovery |
-| Room persistence and FTS | Entities, DAO, database, repository | Implemented, schema hardening needed | Exported schemas, migrations, FK/index policy, FTS correctness and integration tests |
-| Compose editor | `NoteEditorScreen`, ViewModel | Implemented, unverified | UI/instrumentation coverage and save/error behavior |
-| Platform SpeechRecognizer path | `EnglishSpeechRecorder` | Implemented, separate path | Product decision, offline/network semantics and consistent persistence |
-| Gemini Nano transforms | `DocumentTransformer` | Implemented with fallback | Device/model availability, output quality, cancellation and model lifecycle |
-| AppFunctions | Service and two operations | Implemented, security/product limits open | API 36+ install/invocation test, caller policy, disclosure and bounded results |
-| PDF/print/share | `AndroidDocumentExporter` | Implemented, unverified | Large documents, file collisions, lifecycle and rendering tests |
-| Quick Settings tile | `FieldFlowTileService` | Implemented, state-sync gap | Real tile state behavior and service lifecycle |
-| Backup/restore | Manifest disables backup | Not implemented / backup disabled | Explicit product decision and user-facing data-loss disclosure |
-| Crash recovery | No durable recording session journal observed | **Not established** | Recovery design and fault-injection tests |
+| Room schema & migrations (v1→v4) | `FieldFlowDatabase`, `FieldFlowMigrationTest` | **Hardened & JVM-tested** (`fallbackToDestructiveMigration` removed; `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4` validated via `MigrationTestHelper`) | APK upgrade test on physical device |
+| Path confinement & unified storage | `DictatorStoragePaths`, `SafNoteWriter`, `AudioCaptureController`, `DocumentExporter` | **Hardened & JVM-tested** (canonical sandbox checks, 8 KB streaming audio mirror, SAF fallback warning banner) | Revoked SAF tree permission & large `.m4a` on device |
+| Single-mic capture & API 33+ pipe | `EnglishSpeechRecorder`, `EnglishSpeechRecorderTest` | **Hardened & JVM-tested** (API 33+ `createOnDeviceSpeechRecognizer` + 4 `EXTRA_AUDIO_SOURCE*` extras + 2s stall watchdog + `onDevicePipeSupported` fallback latch; API 30–32 `SpeechRecognizer`-only; 400ms final flush) | API 30 and API 33+ OEM physical-device mic test |
+| Dual-action routing & prompt cap | `CaptureRoutingEngine`, `CaptureRoutingEngineTest` | **Hardened & JVM-tested** (10-reminder cap, title/notes truncation, 8s LLM timeout fallback, non-PII logs) | Gemini Nano NPU prompt latency on supported device |
+| Reminders & Calendar opt-out | `AndroidReminderScheduler`, `ReminderNotificationWorker`, `ReminderSchedulerTest` | **Hardened & JVM-tested** (explicit `calendarSyncEnabled` opt-out, API 33+ `POST_NOTIFICATIONS` guard & Settings prompt) | Live reminder notification + calendar write/undo on device |
+| Crash-safe 1-tap Undo | `CaptureActionOrchestrator`, `CaptureActionOrchestratorTest` | **Hardened & JVM-tested** (`ACTIVE → UNDOING → UNDONE` atomic claim, owned-audio sandbox check, startup `resumeInterruptedUndos()`) | Process-kill recovery test during active Undo |
+| Widget launch boundary | `QuickCaptureTrampolineActivity`, `QuickCaptureNonce`, `QuickCaptureNonceTest` | **Hardened & JVM-tested** (non-exported trampoline + single-use in-process nonce) | `adb shell am start` external intent rejection test |
+| Note Editor single-write save | `NoteEditorViewModel`, `NoteEditorSingleWriteTest` | **Hardened & JVM-tested** (single `NoteFileWriter` write + `recordSavedNoteMetadata` + unlink on Room failure; PDF exports to `Dictator/Exports`) | Interactive edit/transform/PDF share check |
+| Offline Whisper STT worker | `TranscriptionWorker`, `TranscriptionWorkerTest` | **Fail-closed in Wave 1** (`PENDING_MODEL` + single idempotent audio mirror; zero placeholder `.txt`/FTS); real JNI deferred to Wave 2 | Wave 2 multi-ABI `whisper.cpp` & model provisioning |
 
 ## P0 release blockers
 

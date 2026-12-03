@@ -33,6 +33,7 @@ interface FieldFlowDao {
         INNER JOIN recording_fts f ON r.id = f.recordingId
         WHERE recording_fts MATCH :ftsQuery
         ORDER BY r.createdAtEpochMs DESC
+        LIMIT 50
         """
     )
     suspend fun searchRecordingsFts(ftsQuery: String): List<RecordingEntity>

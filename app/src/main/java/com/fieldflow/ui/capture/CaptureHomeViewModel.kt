@@ -5,15 +5,19 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fieldflow.audio.AudioCaptureController
 import com.fieldflow.audio.EnglishSpeechRecorder
 import com.fieldflow.data.CaptureActionDao
 import com.fieldflow.data.CaptureActionEntity
 import com.fieldflow.data.CapturePreferences
 import com.fieldflow.data.CaptureSettings
+import com.fieldflow.data.DictatorStoragePaths
+import com.fieldflow.data.NoteRepository
 import com.fieldflow.watcher.CaptureActionOrchestrator
 import com.fieldflow.watcher.CaptureExecutionResult
 import com.fieldflow.watcher.ClipboardHelper
 import com.fieldflow.watcher.DeviceCalendarInfo
+import com.fieldflow.watcher.NoteFileWriter
 import com.fieldflow.watcher.ReminderExecutor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,11 +28,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 data class CaptureHomeUiState(
     val isRecording: Boolean = false,
     val isProcessing: Boolean = false,
+    val isAudioBackupActive: Boolean = false,
     val liveTranscript: String = "",
     val waveformLevels: List<Float> = List(WAVEFORM_BAR_COUNT) { 0.08f },
     val pendingConfirmation: CaptureExecutionResult? = null,
@@ -45,11 +51,23 @@ class CaptureHomeViewModel @Inject constructor(
     private val captureActionDao: CaptureActionDao,
     private val capturePreferences: CapturePreferences,
     private val orchestrator: CaptureActionOrchestrator,
+    private val noteFileWriter: NoteFileWriter,
     private val reminderExecutor: ReminderExecutor,
+    private val noteRepository: NoteRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val speechRecorder = EnglishSpeechRecorder(context = context, audioCaptureController = null)
+    private val speechRecorder = EnglishSpeechRecorder(
+        context = context,
+        audioCaptureController = AudioCaptureController(
+            context = context,
+            recordingsDirProvider = { folderId ->
+                DictatorStoragePaths.recordingsDir(context.filesDir, folderId)
+            }
+        ),
+        isPipeSupportedProvider = { capturePreferences.settings.value.onDevicePipeSupported },
+        onPipeUnsupportedDetected = { capturePreferences.setOnDevicePipeSupported(false) }
+    )
 
     private val _uiState = MutableStateFlow(CaptureHomeUiState())
     val uiState: StateFlow<CaptureHomeUiState> = _uiState.asStateFlow()
@@ -62,6 +80,9 @@ class CaptureHomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            orchestrator.resumeInterruptedUndos()
+        }
+        viewModelScope.launch {
             speechRecorder.isRecording.collect { recording ->
                 _uiState.update { state ->
                     state.copy(
@@ -69,6 +90,11 @@ class CaptureHomeViewModel @Inject constructor(
                         waveformLevels = if (recording) state.waveformLevels else List(CaptureHomeUiState.WAVEFORM_BAR_COUNT) { 0.08f }
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            speechRecorder.isAudioBackupActive.collect { active ->
+                _uiState.update { it.copy(isAudioBackupActive = active) }
             }
         }
         viewModelScope.launch {
@@ -97,12 +123,40 @@ class CaptureHomeViewModel @Inject constructor(
 
     fun stopCaptureAndRoute() {
         if (!_uiState.value.isRecording) return
-        val finalTranscript = speechRecorder.stop().trim()
-        if (finalTranscript.isBlank()) {
-            _uiState.update { it.copy(statusMessage = "No speech detected.") }
-            return
+        viewModelScope.launch {
+            val finalTranscript = speechRecorder.stop().trim()
+            val recordedAudio = speechRecorder.lastRecordedAudioFile
+            if (finalTranscript.isBlank()) {
+                if (recordedAudio != null && recordedAudio.exists() && recordedAudio.length() > 0L) {
+                    val saved = noteFileWriter.mirrorAudioRecording(
+                        sourceAudioFile = recordedAudio,
+                        treeUriString = capturePreferences.settings.value.saveTreeUri
+                    )
+                    if (saved != null) {
+                        noteRepository.recordAudioOnlyCapture(
+                            audioFile = File(saved.localFilePath),
+                            folderId = DictatorStoragePaths.APP_FOLDER_NAME
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = when {
+                                saved?.safFallbackWarning != null -> saved.safFallbackWarning
+                                saved != null -> "Saved audio '${saved.fileName}' to Dictator folder."
+                                else -> "No speech detected."
+                            }
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(statusMessage = "No speech detected.") }
+                }
+                return@launch
+            }
+            routeTranscript(
+                rawTranscript = finalTranscript,
+                audioPath = recordedAudio?.absolutePath.orEmpty()
+            )
         }
-        routeTranscript(finalTranscript)
     }
 
     fun toggleCapture() {
@@ -113,13 +167,14 @@ class CaptureHomeViewModel @Inject constructor(
         }
     }
 
-    fun routeTranscript(rawTranscript: String) {
+    fun routeTranscript(rawTranscript: String, audioPath: String = "") {
         viewModelScope.launch {
             _uiState.update { it.copy(isProcessing = true, statusMessage = null) }
             val currentSettings = capturePreferences.settings.value
             val result = orchestrator.processAndExecute(
                 rawTranscript = rawTranscript,
-                settings = currentSettings
+                settings = currentSettings,
+                audioPath = audioPath
             )
             result.onSuccess { execution ->
                 if (currentSettings.autoCopyTranscript && execution.decision.cleanedTranscript.isNotBlank()) {
@@ -133,7 +188,8 @@ class CaptureHomeViewModel @Inject constructor(
                     it.copy(
                         isProcessing = false,
                         liveTranscript = "",
-                        pendingConfirmation = execution
+                        pendingConfirmation = execution,
+                        statusMessage = execution.safFallbackWarning
                     )
                 }
             }.onFailure { err ->

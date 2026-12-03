@@ -11,7 +11,9 @@ data class CaptureSettings(
     val fileExtension: String = "md",
     val defaultCalendarId: Long? = null,
     val defaultCalendarName: String = "Device Notifications Only",
-    val autoCopyTranscript: Boolean = true
+    val calendarSyncEnabled: Boolean = false,
+    val autoCopyTranscript: Boolean = true,
+    val onDevicePipeSupported: Boolean = true
 )
 
 class CapturePreferences(context: Context) {
@@ -23,13 +25,21 @@ class CapturePreferences(context: Context) {
 
     private fun readSnapshot(): CaptureSettings {
         val rawCalId = prefs.getLong(KEY_CALENDAR_ID, -1L)
+        val calId = if (rawCalId >= 0L) rawCalId else null
+        val calSyncEnabled = if (prefs.contains(KEY_CALENDAR_SYNC_ENABLED)) {
+            prefs.getBoolean(KEY_CALENDAR_SYNC_ENABLED, false)
+        } else {
+            calId != null
+        }
         return CaptureSettings(
             saveTreeUri = prefs.getString(KEY_SAVE_TREE_URI, null),
             saveDirectoryLabel = prefs.getString(KEY_SAVE_DIR_LABEL, "Documents/Dictator") ?: "Documents/Dictator",
             fileExtension = prefs.getString(KEY_FILE_EXT, "md") ?: "md",
-            defaultCalendarId = if (rawCalId >= 0L) rawCalId else null,
+            defaultCalendarId = if (calSyncEnabled) calId else null,
             defaultCalendarName = prefs.getString(KEY_CALENDAR_NAME, "Device Notifications Only") ?: "Device Notifications Only",
-            autoCopyTranscript = prefs.getBoolean(KEY_AUTO_COPY, true)
+            calendarSyncEnabled = calSyncEnabled,
+            autoCopyTranscript = prefs.getBoolean(KEY_AUTO_COPY, true),
+            onDevicePipeSupported = prefs.getBoolean(KEY_ON_DEVICE_PIPE_SUPPORTED, true)
         )
     }
 
@@ -51,12 +61,18 @@ class CapturePreferences(context: Context) {
         prefs.edit()
             .putLong(KEY_CALENDAR_ID, calendarId ?: -1L)
             .putString(KEY_CALENDAR_NAME, calendarName)
+            .putBoolean(KEY_CALENDAR_SYNC_ENABLED, calendarId != null)
             .apply()
         _settings.value = readSnapshot()
     }
 
     fun setAutoCopyTranscript(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_COPY, enabled).apply()
+        _settings.value = readSnapshot()
+    }
+
+    fun setOnDevicePipeSupported(supported: Boolean) {
+        prefs.edit().putBoolean(KEY_ON_DEVICE_PIPE_SUPPORTED, supported).apply()
         _settings.value = readSnapshot()
     }
 
@@ -67,6 +83,8 @@ class CapturePreferences(context: Context) {
         private const val KEY_FILE_EXT = "file_extension"
         private const val KEY_CALENDAR_ID = "default_calendar_id"
         private const val KEY_CALENDAR_NAME = "default_calendar_name"
+        private const val KEY_CALENDAR_SYNC_ENABLED = "calendar_sync_enabled"
         private const val KEY_AUTO_COPY = "auto_copy_transcript"
+        private const val KEY_ON_DEVICE_PIPE_SUPPORTED = "on_device_pipe_supported"
     }
 }

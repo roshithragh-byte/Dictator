@@ -1,7 +1,9 @@
 package com.fieldflow.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Fts4
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "folder_slots")
@@ -53,7 +55,16 @@ data class TrackMarkEntity(
     val createdAtEpochMs: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "capture_actions")
+object UndoState {
+    const val ACTIVE = "ACTIVE"
+    const val UNDOING = "UNDOING"
+    const val UNDONE = "UNDONE"
+}
+
+@Entity(
+    tableName = "capture_actions",
+    indices = [Index(value = ["isUndone", "createdAtEpochMs"])]
+)
 data class CaptureActionEntity(
     @PrimaryKey val id: String,
     val recordingId: String,
@@ -69,7 +80,15 @@ data class CaptureActionEntity(
     val localFilePath: String,
     val markdownBody: String,
     val createdAtEpochMs: Long,
-    val isUndone: Boolean = false
+    val isUndone: Boolean = false,
+    @ColumnInfo(defaultValue = "")
+    val savedAudioUri: String = "",
+    @ColumnInfo(defaultValue = "")
+    val localAudioPath: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val audioOwnedByAction: Boolean = false,
+    @ColumnInfo(defaultValue = "ACTIVE")
+    val undoState: String = UndoState.ACTIVE
 )
 
 @Fts4

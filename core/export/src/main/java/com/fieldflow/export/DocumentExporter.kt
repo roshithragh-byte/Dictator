@@ -21,7 +21,12 @@ import java.io.FileOutputStream
 
 interface DocumentExporter {
     fun printDocument(activity: Activity, title: String, markdownContent: String)
-    suspend fun exportPdf(context: Context, title: String, markdownContent: String): Uri
+    suspend fun exportPdf(
+        context: Context,
+        title: String,
+        markdownContent: String,
+        exportsDir: File? = null
+    ): Uri
     fun shareFile(context: Context, fileUri: Uri, mimeType: String)
     fun openPlaceInGoogleMaps(context: Context, placeQuery: String)
 }
@@ -58,10 +63,11 @@ class AndroidDocumentExporter : DocumentExporter {
     override suspend fun exportPdf(
         context: Context,
         title: String,
-        markdownContent: String
+        markdownContent: String,
+        exportsDir: File?
     ): Uri = withContext(Dispatchers.IO) {
-        val exportDir = File(context.filesDir, "recordings/exports").apply { mkdirs() }
-        val safeName = title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "FieldFlow_Note" }
+        val exportDir = (exportsDir ?: File(context.filesDir, "Dictator/Exports")).apply { mkdirs() }
+        val safeName = title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Dictator_Note" }
         val outFile = File(exportDir, "$safeName.pdf")
 
         val pageWidth = 595 // A4 points

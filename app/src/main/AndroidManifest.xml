@@ -39,6 +39,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Non-exported widget trampoline minting a single-use quick-capture nonce -->
+        <activity
+            android:name=".widget.QuickCaptureTrampolineActivity"
+            android:exported="false"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Persistent floating dictaphone & microphone capture service -->
         <service
             android:name="com.fieldflow.overlay.OverlayCaptureService"

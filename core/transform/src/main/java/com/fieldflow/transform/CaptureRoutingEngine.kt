@@ -1,5 +1,7 @@
 package com.fieldflow.transform
 
+import android.util.Log
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.ZonedDateTime
@@ -14,10 +16,16 @@ import java.util.Locale
  */
 class CaptureRoutingEngine(
     private val aiClient: LocalAiClient = MlKitGeminiNanoClient(),
-    private val clock: Clock = Clock.systemDefaultZone()
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val llmTimeoutMs: Long = LLM_TIMEOUT_MS
 ) {
 
     companion object {
+        private const val TAG = "DictatorCapture"
+        const val MAX_REMINDERS_PER_CAPTURE = 10
+        const val MAX_REMINDER_TITLE_LEN = 180
+        const val MAX_REMINDER_NOTES_LEN = 500
+        const val LLM_TIMEOUT_MS = 8_000L
         private val ISO_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
         private val DATE_PREFIX_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
@@ -94,15 +102,27 @@ Respond ONLY with valid JSON matching this exact schema. Do not include markdown
         val now = ZonedDateTime.now(clock)
         val prompt = buildPrompt(trimmed, now)
 
-        val llmResult = aiClient.generate(prompt)
-        if (llmResult.isSuccess) {
+        val llmResult = withTimeoutOrNull(llmTimeoutMs) { aiClient.generate(prompt) }
+        if (llmResult == null) {
+            logInfo("route=deterministic fallback_reason=llm_timeout timeout_ms=$llmTimeoutMs")
+        } else if (llmResult.isSuccess) {
             val parsed = parseRoutingJson(llmResult.getOrThrow(), now, preferredExtension)
             if (parsed != null) {
+                logInfo("route=llm reminders=${parsed.reminders.size} create_file=${parsed.textFile.createFile}")
                 return Result.success(parsed.copy(usedLocalLlm = true))
             }
+            logInfo("route=deterministic fallback_reason=malformed_json_or_refusal")
+        } else {
+            logInfo("route=deterministic fallback_reason=llm_unavailable")
         }
 
-        return Result.success(deterministicRoute(trimmed, now, preferredExtension))
+        val fallback = deterministicRoute(trimmed, now, preferredExtension)
+        logInfo("route=deterministic reminders=${fallback.reminders.size} create_file=${fallback.textFile.createFile}")
+        return Result.success(fallback)
+    }
+
+    private fun logInfo(msg: String) {
+        runCatching { Log.i(TAG, msg) }
     }
 
     fun parseRoutingJson(
@@ -119,14 +139,15 @@ Respond ONLY with valid JSON matching this exact schema. Do not include markdown
         val remindersList = mutableListOf<ExtractedReminder>()
         val rawReminders = root["reminders"] as? List<*> ?: emptyList<Any>()
         for (item in rawReminders) {
+            if (remindersList.size >= MAX_REMINDERS_PER_CAPTURE) break
             val obj = item as? Map<*, *> ?: continue
-            val title = (obj["title"] as? String)?.trim().orEmpty()
+            val title = (obj["title"] as? String)?.trim().orEmpty().take(MAX_REMINDER_TITLE_LEN)
             if (title.isBlank()) continue
             val due = (obj["due_datetime"] as? String)?.trim()?.takeIf {
                 it.isNotEmpty() && !it.equals("null", ignoreCase = true)
             }
             val priority = ReminderPriority.fromWire(obj["priority"] as? String)
-            val notes = (obj["notes"] as? String)?.trim().orEmpty()
+            val notes = (obj["notes"] as? String)?.trim().orEmpty().take(MAX_REMINDER_NOTES_LEN)
             remindersList.add(
                 ExtractedReminder(
                     title = title,
@@ -232,9 +253,10 @@ Respond ONLY with valid JSON matching this exact schema. Do not include markdown
             StructuredTextFile(createFile = false)
         }
 
+        val cappedReminders = reminders.take(MAX_REMINDERS_PER_CAPTURE)
         return RoutingDecision(
             cleanedTranscript = cleaned,
-            reminders = reminders,
+            reminders = cappedReminders,
             textFile = textFile,
             usedLocalLlm = false
         )

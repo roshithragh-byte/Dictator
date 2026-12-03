@@ -115,14 +115,16 @@ object AppModule {
         noteFileWriter: NoteFileWriter,
         reminderExecutor: ReminderExecutor,
         fieldFlowDao: FieldFlowDao,
-        captureActionDao: CaptureActionDao
+        captureActionDao: CaptureActionDao,
+        @ApplicationContext context: Context
     ): CaptureActionOrchestrator {
         return CaptureActionOrchestrator(
             routingEngine = routingEngine,
             noteFileWriter = noteFileWriter,
             reminderExecutor = reminderExecutor,
             fieldFlowDao = fieldFlowDao,
-            captureActionDao = captureActionDao
+            captureActionDao = captureActionDao,
+            appFilesDir = context.filesDir
         )
     }
 

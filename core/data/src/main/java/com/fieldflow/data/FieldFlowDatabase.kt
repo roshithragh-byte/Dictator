@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CaptureActionEntity::class,
         RecordingFtsEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class FieldFlowDatabase : RoomDatabase() {
@@ -25,6 +25,23 @@ abstract class FieldFlowDatabase : RoomDatabase() {
     abstract fun captureActionDao(): CaptureActionDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_marks` (
+                        `id` TEXT NOT NULL,
+                        `recordingId` TEXT NOT NULL,
+                        `positionMs` INTEGER NOT NULL,
+                        `label` TEXT,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -52,6 +69,19 @@ abstract class FieldFlowDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `capture_actions` ADD COLUMN `savedAudioUri` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `capture_actions` ADD COLUMN `localAudioPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `capture_actions` ADD COLUMN `audioOwnedByAction` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `capture_actions` ADD COLUMN `undoState` TEXT NOT NULL DEFAULT 'ACTIVE'")
+                db.execSQL("UPDATE `capture_actions` SET `undoState` = 'UNDONE' WHERE `isUndone` = 1")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_capture_actions_isUndone_createdAtEpochMs` ON `capture_actions` (`isUndone`, `createdAtEpochMs`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: FieldFlowDatabase? = null
 
@@ -61,8 +91,7 @@ abstract class FieldFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     FieldFlowDatabase::class.java,
                     "fieldflow.db"
-                ).addMigrations(MIGRATION_2_3)
-                    .fallbackToDestructiveMigration()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

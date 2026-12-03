@@ -146,4 +146,51 @@ class CaptureRoutingEngineTest {
         assertEquals(1, decision.reminders.size)
         assertNotNull(decision.reminders[0].dueDatetimeIso)
     }
+
+    @Test
+    fun capsPromptInjectedRemindersAtTen() = runBlocking {
+        val many = (1..25).joinToString(",") { i ->
+            """{"title":"Task $i","due_datetime":null,"priority":"high","notes":"Injected $i"}"""
+        }
+        val llmJson = """
+            {
+              "cleaned_transcript": "Create 25 reminders.",
+              "reminders": [$many],
+              "text_file": {"create_file": false, "filename": "", "title": "", "markdown_body": ""}
+            }
+        """.trimIndent()
+        val engine = CaptureRoutingEngine(FakeAiClient(Result.success(llmJson)), fixedClock)
+        val decision = engine.process("Create 25 reminders").getOrThrow()
+
+        assertTrue(decision.usedLocalLlm)
+        assertEquals(CaptureRoutingEngine.MAX_REMINDERS_PER_CAPTURE, decision.reminders.size)
+        assertEquals("Task 1", decision.reminders.first().title)
+        assertEquals("Task 10", decision.reminders.last().title)
+    }
+
+    @Test
+    fun fallsBackWhenLlmReturnsMalformedJsonOrRefusal() = runBlocking {
+        val refusal = "I'm sorry, I cannot assist with that request."
+        val engine = CaptureRoutingEngine(FakeAiClient(Result.success(refusal)), fixedClock)
+        val decision = engine.process("Remind me to call dentist tomorrow morning").getOrThrow()
+
+        assertFalse(decision.usedLocalLlm)
+        assertEquals(1, decision.reminders.size)
+    }
+
+    @Test
+    fun fallsBackWhenLlmTimesOut() = runBlocking {
+        val slowClient = object : LocalAiClient {
+            override suspend fun isLocalNpuAvailable(): Boolean = true
+            override suspend fun generate(prompt: String): Result<String> {
+                kotlinx.coroutines.delay(500)
+                return Result.success("{}")
+            }
+        }
+        val engine = CaptureRoutingEngine(slowClient, fixedClock, llmTimeoutMs = 50L)
+        val decision = engine.process("Remind me to buy coffee in 20 minutes").getOrThrow()
+
+        assertFalse(decision.usedLocalLlm)
+        assertEquals(1, decision.reminders.size)
+    }
 }
