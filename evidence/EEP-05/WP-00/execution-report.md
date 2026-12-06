@@ -1,23 +1,34 @@
 # WP-00 Execution Report — Decision Freeze, Baseline Pinning & Execution Environment
 
 **Date:** 2026-12-06  
-**Stage:** EEP-05 Controlled Execution — **WP-00** (Authorized scope: WP-00 and WP-01 only; WP-01 gated on WP-00 review)  
+**Stage:** EEP-05 Controlled Execution — **WP-00** (Decision freeze approved; evidence corrections pending independent review. **WP-01 remains gated and NOT STARTED.**)  
 **Notion Control Center:** [Dictator — Product & Engineering Control Center](https://app.notion.com/p/42ebf76300268159bcfbeaf24951354e) (`42ebf76300268159bcfbeaf24951354e`)
 
 ---
 
-## 1. Notion Status Reconciliation
+## 1. Decision Freeze (2026-12-06)
 
-Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preserving all historical approval records:
-
-- **Top-level status:** Updated from `EEP-05 Controlled Execution — NOT YET AUTHORIZED` to `EEP-05 Controlled Execution — AUTHORIZED (WP-00 and WP-01 only; user authorization received 2026-12-06; WP-00 in progress, WP-01 gated on WP-00 completion)`.
-- **Section 11.11 (EEP-02 historical draft label):** Preserved historical draft text and appended reconciliation note referencing Section 12 EEP-02 approval and subsequent EEP-03/EEP-04 approvals.
-- **Section 13 & 13.14 (EEP-03):** Reconciled `AWAITING USER REVIEW / APPROVAL` to `APPROVED (user approval received; reconciled 2026-12-06...)`, preserving the note that EEP-03 itself did not authorize implementation.
-- **Section 14 & 14.11 (EEP-04):** Reconciled `AWAITING USER REVIEW / APPROVAL` to `APPROVED (user approval received; reconciled 2026-12-06...)` and updated the `Next gate` text to reflect EEP-05 authorization for WP-00 and WP-01 only.
+- **User-Approved Gates (`G-01`–`G-09`):** Explicitly approved by the user on 2026-12-06 and recorded in `decision-register.md` with provenance.
+- **Deferred Gate (`G-10`):** Explicitly marked `DEFERRED — WP-01 COMPATIBILITY RESEARCH`. **No toolchain combination is approved yet**; all AGP/Gradle/JDK/SDK/NDK/CMake pairings remain unverified candidates until official compatibility research in WP-01.
+- **Evidence-Quality Corrections (Addressed in this revision; pending independent review):**
+  1. **Command & Exit-Code Attribution:** `evidence-manifest.md` has been updated to list complete executed command strings, separate compound `;`-chained commands from their final exit codes, accurately attribute exit code `0` vs `2` vs `128`, and explicitly mark the canceled background command (`task-49`) as unavailable.
+  2. **Model Provenance & Licensing Qualification:** Whisper (`whisper.cpp`) and Silero VAD (`silero_vad.onnx`) licensing/provenance claims are qualified: no redistribution rights or upstream commit/checksum provenance are verified in this repository, and both must be independently established before model distribution.
+  3. **Toolchain Candidates:** Any AGP/Gradle/JDK/SDK matrix mentioned in planning remains an unverified candidate pending WP-01 official compatibility research.
+- **WP-00 Completion Status:** Decision freeze is recorded; WP-00 is **not marked fully complete** until these evidence corrections are reviewed and accepted.
 
 ---
 
-## 2. Verified Repository & Git Baseline
+## 2. Notion Status Reconciliation
+
+Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preserving all historical approval records:
+
+- **Top-level status & Section 14.11:** Recorded `EEP-05 Controlled Execution — AUTHORIZED (WP-00 and WP-01 only; user authorization received 2026-12-06; WP-00 in progress, WP-01 gated on WP-00 completion)`.
+- **Section 11.11, 13, 13.14, 14:** Reconciled stale pre-approval labels to reflect existing EEP-02/EEP-03/EEP-04 approvals while preserving historical records.
+- **Section 1:** Recorded the `evidence/antigravity` Markdown-only orphan branch convention.
+
+---
+
+## 3. Verified Repository & Git Baseline
 
 - **Workspace root:** `/home/machinerg/SourceCode/Dictator-v2` (contains `.gstack` and `FieldFlow_Sprint4_Complete`; not a Git repo itself).
 - **Git repository root:** `/home/machinerg/SourceCode/Dictator-v2/FieldFlow_Sprint4_Complete`
@@ -25,16 +36,16 @@ Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preser
 - **Active branch:** `feat/sprint6-digital-intelligence` (tracking `origin/feat/sprint6-digital-intelligence`)
 - **Verified HEAD SHA:** `c95df2f1707a5add29fa59091df60a04ae01d6af`
 - **Working-tree status:** Clean (`git status --short --branch` reported no modified, staged, or untracked files).
-- **No modifications made:** Zero source-code, build-configuration, dependency, or Git-history changes were performed.
+- **No modifications made:** Zero source-code, build-configuration, dependency, or Git-history changes were performed on the application repository.
 
 ---
 
-## 3. Local Development Environment & Device Inventory
+## 4. Local Development Environment & Device Inventory
 
 | Component | Observed Value / Status | Notes / Gaps |
 |---|---|---|
 | **Java / JDK (`PATH`)** | Not found (`java: command not found`) | `JAVA_HOME` unset in shell |
-| **Android Studio JBR** | `/snap/android-studio/current/jbr/bin/java` — OpenJDK `25.0.4.1` | Incompatible/untested with AGP 8.7.2 & `jvmTarget = 17`; JDK 17 or 21 required for WP-01 |
+| **Android Studio JBR** | `/snap/android-studio/current/jbr/bin/java` — OpenJDK `25.0.4.1` | Unverified/incompatible baseline for AGP 8.7.2 & `jvmTarget = 17` |
 | **Android SDK (`local.properties`)** | `/home/machinerg/Android/Sdk` | `ANDROID_HOME` and `ANDROID_SDK_ROOT` unset in shell |
 | **SDK Platforms** | `android-34`, `android-35`, `android-36.1`, `android-36-2`, `android-37.0` | Symlinks present: `android-36 -> android-36.1`, `android-37 -> android-37.0` |
 | **Build Tools** | `34.0.0`, `35.0.0`, `36.0.0` | — |
@@ -47,7 +58,7 @@ Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preser
 
 ---
 
-## 4. Build & Toolchain Inventory (Read-Only)
+## 5. Build & Toolchain Inventory (Read-Only)
 
 - **Gradle Wrapper:** `gradle-9.6.0-bin.zip` (`gradle/wrapper/gradle-wrapper.properties`)
 - **Version Catalog (`gradle/libs.versions.toml`):**
@@ -66,19 +77,18 @@ Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preser
 
 ---
 
-## 5. Licensing Ownership & Unresolved Risks
+## 6. Licensing Ownership & Unresolved Risks
 
-- **Licensing Ownership:** No formal license/redistribution owner is recorded for `whisper.cpp` (MIT) or `silero_vad.onnx` (MIT), nor are pinned upstream commits/checksums present in the repo. Must be assigned before WP-03.
+- **Licensing & Provenance Ownership:** **UNRESOLVED.** Upstream commits, SHA-256 checksums, and redistribution/license provenance for `whisper.cpp` and `silero_vad.onnx` have **not** been established or verified in the repository. Must be independently established and assigned an owner before distribution (per `G-03`).
 - **Key Blockers & Risks for WP-01+:**
-  1. **JDK mismatch / missing `JAVA_HOME`:** No JDK on `PATH`; Studio JBR is JDK 25, which is not a supported baseline for AGP 8.x / `jvmTarget 17`.
-  2. **Toolchain mismatch (`R-01`):** AGP `8.7.2` + Gradle `9.6.0` + `compileSdk 36` + suppressed AAR/Kotlin/lint checks.
+  1. **JDK mismatch / missing `JAVA_HOME`:** No JDK on `PATH`; Studio JBR is JDK 25.0.4.1.
+  2. **Toolchain compatibility (`R-01`, `G-10`):** AGP `8.7.2` + Gradle `9.6.0` + `compileSdk 36` + suppressed AAR/Kotlin/lint checks; official compatibility research required in WP-01.
   3. **Zero physical/emulator test targets:** 0 ADB devices attached; only `android-37.0` system image present.
-  4. **Open product gates (`G-01`–`G-07`, `G-10`):** Require user decisions before schema/behavior/toolchain changes.
-  5. **Stub STT (`R-02`) & Privacy defaults (`R-03`):** Confirmed in source; scoped to WP-03 / WP-04.
+  4. **Stub STT (`R-02`) & Privacy defaults (`R-03`):** Confirmed in source; scoped to WP-03 / WP-04.
 
 ---
 
-## 6. Explicit NOT RUN Items
+## 7. Explicit NOT RUN Items
 
 - `./gradlew --version`, `./gradlew projects`, `./gradlew tasks --all`, `./gradlew assembleDebug`, `./gradlew test`, `./gradlew lint` — **NOT RUN** (JDK missing from `PATH`; WP-00 is read-only baseline inspection).
 - Physical-device or emulator instrumentation/smoke tests — **NOT RUN** (0 devices connected).
