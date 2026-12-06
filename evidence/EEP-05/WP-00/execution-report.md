@@ -45,7 +45,7 @@ Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preser
 | Component | Observed Value / Status | Notes / Gaps |
 |---|---|---|
 | **Java / JDK (`PATH`)** | Not found (`java: command not found`) | `JAVA_HOME` unset in shell |
-| **Android Studio JBR** | `/snap/android-studio/current/jbr/bin/java` — OpenJDK `25.0.4.1` | Unverified/incompatible baseline for AGP 8.7.2 & `jvmTarget = 17` |
+| **Android Studio JBR** | `/snap/android-studio/current/jbr/bin/java` — OpenJDK `25.0.4.1` | Compatibility with the existing and proposed Android build toolchain has not yet been validated. No JDK/toolchain combination is approved; assess compatibility during WP-01. |
 | **Android SDK (`local.properties`)** | `/home/machinerg/Android/Sdk` | `ANDROID_HOME` and `ANDROID_SDK_ROOT` unset in shell |
 | **SDK Platforms** | `android-34`, `android-35`, `android-36.1`, `android-36-2`, `android-37.0` | Symlinks present: `android-36 -> android-36.1`, `android-37 -> android-37.0` |
 | **Build Tools** | `34.0.0`, `35.0.0`, `36.0.0` | — |
@@ -81,7 +81,7 @@ Updated `42ebf76300268159bcfbeaf24951354e` via `notion-update-page` while preser
 
 - **Licensing & Provenance Ownership:** **UNRESOLVED.** Upstream commits, SHA-256 checksums, and redistribution/license provenance for `whisper.cpp` and `silero_vad.onnx` have **not** been established or verified in the repository. Must be independently established and assigned an owner before distribution (per `G-03`).
 - **Key Blockers & Risks for WP-01+:**
-  1. **JDK mismatch / missing `JAVA_HOME`:** No JDK on `PATH`; Studio JBR is JDK 25.0.4.1.
+  1. **JDK configuration and compatibility validation gap:** No JDK on `PATH` and `JAVA_HOME` is unset; Studio JBR is JDK 25.0.4.1. Its compatibility with the existing and proposed build toolchain has not been validated and is deferred to WP-01.
   2. **Toolchain compatibility (`R-01`, `G-10`):** AGP `8.7.2` + Gradle `9.6.0` + `compileSdk 36` + suppressed AAR/Kotlin/lint checks; official compatibility research required in WP-01.
   3. **Zero physical/emulator test targets:** 0 ADB devices attached; only `android-37.0` system image present.
   4. **Stub STT (`R-02`) & Privacy defaults (`R-03`):** Confirmed in source; scoped to WP-03 / WP-04.
