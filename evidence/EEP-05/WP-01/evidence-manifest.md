@@ -35,8 +35,9 @@
 | **AGP Compatibility** | https://developer.android.com/build/releases/about-agp | AGP `8.13`: Gradle `8.13`, JDK `17`, max `compileSdk 36.1`. AGP `8.9`: max `compileSdk 35`. AGP `9.0`: Gradle `9.1.0`. |
 | **AGP `8.13.2` / R8** | https://developer.android.com/build/releases/agp-8-13-0-release-notes | AGP `8.13.2` uses **R8 `8.13.19`** with built-in support for **Kotlin `2.3`**. |
 | **AGP NDK Baseline** | https://developer.android.com/build/releases/agp-8-10-0-release-notes | NDK `27.0.12077973` default pairing for AGP `8.10+`/`8.13`. |
-| **KGP Compatibility** | https://kotlinlang.org/docs/gradle-configure-project.html | Kotlin `2.3.0`: Gradle `7.6.3–9.0.0`, AGP `8.2.2–8.13.0` (`8.13.2` patch not explicitly listed). |
-| **KSP `2.3.15` Minimums** | https://github.com/google/ksp/releases/tag/2.3.15 | Minimums enforced by KSP `2.3.15` (released 2026-12-03): Gradle `8.13`, KGP `2.2.10`, AGP `8.12.0`. |
+| **KGP Compatibility** | https://kotlinlang.org/docs/gradle-configure-project.html | Kotlin `2.3.0`: Gradle `7.6.3–9.0.0`, AGP `8.2.2–8.13.0`. AGP `8.13.2` is not separately specified; exact KGP integration compatibility remains unverified pending build validation. |
+| **KSP `2.3.15` Minimums (README)** | https://github.com/google/ksp/blob/2.3.15/README.md | KSP `2.3.15` README (*Compatibility and Minimum Requirements*): Gradle `8.13`, Kotlin Gradle Plugin (KGP) `2.2.10`, Android Gradle Plugin (AGP), Android projects `8.12.0`. Minimums do not prove every higher-version combination is validated. |
+| **KSP `2.3.15` Release Tag** | https://github.com/google/ksp/releases/tag/2.3.15 | KSP `2.3.15` release-history entry (released 2026-12-03). |
 | **KSP Release History** | https://github.com/google/ksp/releases | Standalone `2.x.y` versioning introduced in `2.3.0`; KSP1 deprecated in favor of KSP2. |
 | **Dagger `#5059` / Hilt `2.58`** | https://github.com/google/dagger/issues/5059<br>https://github.com/google/dagger/releases | Kotlin `2.3.0` metadata requires explicit `org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0` with Hilt `2.58`. |
 | **Room Releases** | https://developer.android.com/jetpack/androidx/releases/room | Retain `2.6.1` unless concrete `KSP 2.3.15` processor incompatibility justifies `2.7.1`. |

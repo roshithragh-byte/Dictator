@@ -17,11 +17,15 @@ Each tool layer has its own documented compatibility boundary and must not be co
    - Per [Android Gradle Plugin compatibility](https://developer.android.com/build/releases/about-agp), **AGP `8.13`** requires **Gradle `8.13`** and **JDK `17`**, and supports up to **`compileSdk 36.1`**. Per [AGP 8.10 release notes](https://developer.android.com/build/releases/agp-8-10-0-release-notes), **NDK `27.0.12077973`** is the default NDK baseline for AGP `8.10+`/`8.13`.
 2. **Kotlin Gradle Plugin (KGP) Compatibility:**
    - Per [Kotlin Gradle configuration docs](https://kotlinlang.org/docs/gradle-configure-project.html), **Kotlin `2.3.0`** documents official support for **Gradle `7.6.3–9.0.0`** and **AGP `8.2.2–8.13.0`**.
-   - Kotlin's compatibility table lists the **`8.13.0`** minor baseline rather than patch **`8.13.2`**.
+   - Kotlin 2.3.0's published compatibility table explicitly lists AGP 8.13.0. It does not separately specify AGP 8.13.2. This omission does not establish whether AGP 8.13.2 is compatible or incompatible. Therefore, the exact Kotlin Gradle Plugin (KGP) integration compatibility of AGP 8.13.2 with Kotlin 2.3.0 remains unverified pending build validation.
 3. **R8 Compatibility:**
    - Per [AGP 8.13 release notes](https://developer.android.com/build/releases/agp-8-13-0-release-notes), **AGP `8.13.2`** bundles **R8 `8.13.19`**, which provides built-in support for **Kotlin `2.3`**.
 4. **KSP Compatibility & Minimums:**
-   - Per [KSP 2.3.15 release notes](https://github.com/google/ksp/releases/tag/2.3.15) (released 2026-12-03), **KSP `2.3.15`** enforces minimum versions: **Gradle `8.13`**, **KGP `2.2.10`**, and **AGP `8.12.0`** (or `9.0.0-alpha14+` for AGP built-in Kotlin). Minimum supported versions do **not** prove every higher-version combination is validated.
+   - Per the KSP `2.3.15` README section **Compatibility and Minimum Requirements** ([github.com/google/ksp/blob/2.3.15/README.md](https://github.com/google/ksp/blob/2.3.15/README.md)), **KSP `2.3.15`** documents the following minimum requirements:
+     - **Gradle:** `8.13`
+     - **Kotlin Gradle Plugin (KGP):** `2.2.10`
+     - **Android Gradle Plugin (AGP), Android projects:** `8.12.0`
+   - Release history is tracked separately in the KSP `2.3.15` release tag ([github.com/google/ksp/releases/tag/2.3.15](https://github.com/google/ksp/releases/tag/2.3.15), released 2026-12-03). Minimum supported versions do **not** prove every higher-version combination has been validated.
 
 > **Explicit Qualification of `AGP 8.13.2 + Kotlin 2.3.0`:**  
 > Do **not** infer that Kotlin `2.3.0` is officially certified with AGP `8.13.2` merely because AGP `8.13.0` is listed in Kotlin's table or because AGP `8.13.2` includes R8 `8.13.19`. **`AGP 8.13.2 + Kotlin 2.3.0` is a research candidate whose exact KGP integration compatibility has not yet been validated by a build.**
